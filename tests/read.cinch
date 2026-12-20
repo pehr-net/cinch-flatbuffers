@@ -17,7 +17,8 @@ import flatbuffers/error
 import flatbuffers/read
 import tests/check
 
-export read-tests
+export read-tests, example-monster, monster-checks
+export pos-slot, mana-slot, hp-slot, name-slot, inventory-slot, test-type-slot, test-slot, test4-slot, testarrayofstring-slot
 
 -- Monster's fields, by id in monster_test.fbs.
 pos-slot: I64

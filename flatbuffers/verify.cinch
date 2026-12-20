@@ -1,0 +1,338 @@
+-- | Verifying a FlatBuffer against a schema given as data, before reading it.
+--
+-- Port of the Rust runtime's verifier (google/flatbuffers v26.12.11,
+-- rust/flatbuffers/src/verifier.rs, Apache-2.0): the same checks, the same
+-- limits and defaults (`VerifierOptions`), the same errors, met in the same
+-- order. Where Rust runs the `run_verifier` that `flatc` generates for each
+-- table, this verifier reads the table's fields from a `Schema` value, so a
+-- program verifies any schema it can describe without generated code.
+--
+-- A buffer that verifies reads through flatbuffers/read without a read
+-- outside it, for every field the schema names.
+--
+-- The walk is one loop over a stack of tasks, depth first, so it visits
+-- fields and reports the first error in the order Rust's recursion does.
+-- It ends because every task but a table's bookkeeping adds at least one byte
+-- to the apparent size, which `osize` caps, and the bookkeeping is bounded by
+-- `otables` times the widest table's field count: that sum is the loop's fuel.
+
+import data/bool
+import data/bytes
+import data/core
+import data/list
+import data/nat
+import data/option
+import data/result
+import data/string
+import flatbuffers/build
+import flatbuffers/error
+import flatbuffers/read
+
+export Elem (..), FieldType (..), Field (..), TableDef (..), Schema (..), Options (..)
+export field, required-field, default-options
+export verify, verify-with, verify-size-prefixed, verify-size-prefixed-with
+
+-- Schemas ---------------------------------------------------------------------
+
+-- | A vector's element: a scalar or a struct of so many bytes, a string, or
+-- the table at that index of the schema's tables.
+data Elem
+  | EScalar I64
+  | EStruct I64
+  | EString
+  | ETable Nat
+
+-- | A field's type. A scalar (an enum or a bool included) or a struct is
+-- inline, of so many bytes; the rest are offsets. A union field (`FUnion`)
+-- lists each discriminant whose value is a table, with that table's index;
+-- its discriminant is the field with the id before it, as `flatc` lays out a
+-- union's two fields.
+data FieldType
+  | FScalar I64
+  | FStruct I64
+  | FString
+  | FTable Nat
+  | FVector Elem
+  | FUnion (List (I64, Nat))
+
+-- | A field: its name (for errors), its id in the schema, its type, and
+-- whether it is required.
+data Field = { fname: String, fid: I64, ftype: FieldType, frequired: Bool }
+
+-- | A table: its fields, in the order they are verified.
+data TableDef = { tname: String, tfields: List Field }
+
+-- | The tables, referred to by index, and the root table's index.
+data Schema = { stables: List TableDef, sroot: Nat }
+
+field: String -> I64 -> FieldType -> Field
+field name id ty = Field { fname = name, fid = id, ftype = ty, frequired = False }
+
+required-field: String -> I64 -> FieldType -> Field
+required-field name id ty = Field { fname = name, fid = id, ftype = ty, frequired = True }
+
+-- | The limits: tables nested deeper than `odepth`, more than `otables`
+-- tables, or more than `osize` bytes looked at in all (a buffer can refer to
+-- one string a thousand times) fail; `onoterm` accepts a string without its
+-- terminating zero.
+data Options = { odepth: I64, otables: I64, osize: I64, onoterm: Bool }
+
+-- | Rust's `VerifierOptions::default()`.
+default-options: Options
+default-options = Options { odepth = 64, otables = 1000000, osize = 2147483648, onoterm = False }
+
+-- The walk's state and its steps ------------------------------------------------
+
+-- | Bytes looked at so far, tables visited, tables open.
+data VState = { vsize: I64, vtables: I64, vdepth: I64 }
+
+mk-state: I64 -> I64 -> I64 -> VState
+mk-state size tables depth = VState { vsize = size, vtables = tables, vdepth = depth }
+
+-- | What is left to do, most urgent first.
+data Job
+  | Visit Nat I64
+  | Fields I64 I64 I64 (List Field)
+  | Leave
+  | Value I64 FieldType
+  | Elems I64 I64 Elem
+
+-- | A step's result: tasks to do before the rest, and the state after it.
+data Step = { ntasks: List Job, nstate: VState }
+
+step-of: List Job -> VState -> Result FbError Step
+step-of ts s = Ok (Step { ntasks = ts, nstate = s })
+
+-- | A position found, with the state after finding it; 0 when absent.
+data Found = { fstate: VState, fat: I64 }
+
+found: VState -> I64 -> Result FbError Found
+found s at = Ok (Found { fstate = s, fat = at })
+
+-- | A vector's elements: where they start and how many.
+data Span = { sstate: VState, sstart: I64, slen: I64 }
+
+-- Checks ------------------------------------------------------------------------
+
+-- | `size` bytes at `pos` lie inside the buffer; they count toward `osize`.
+range-in: Bytes -> Options -> VState -> I64 -> I64 -> Result FbError VState
+range-in b o s pos size =
+  let end = wrapping-add-i64 pos size in
+  if pos < 0 || bytes-len-i64 b < end then Err (RangeOutOfBounds pos end)
+    else
+      let n = wrapping-add-i64 s.vsize size in
+      if o.osize < n then Err ApparentSizeTooLarge else Ok (mk-state n s.vtables s.vdepth)
+
+-- | `pos` is a multiple of `al`, a power of two; `what` names the type.
+aligned: I64 -> I64 -> String -> Result FbError Unit
+aligned pos al what =
+  if eq-i64 (bit-and-i64 pos (wrapping-sub-i64 al 1)) 0 then Ok () else Err (Unaligned pos what)
+
+-- | A scalar of `size` bytes at `pos`: aligned to its size, inside the buffer.
+in-buf: Bytes -> Options -> VState -> I64 -> I64 -> String -> Result FbError VState
+in-buf b o s pos size what = do
+  _ <-? aligned pos size what
+  range-in b o s pos size
+
+scalar-name: I64 -> String
+scalar-name n = if eq-i64 n 1 then "u8" else if eq-i64 n 2 then "u16" else if eq-i64 n 4 then "u32" else "u64"
+
+-- | The position the unsigned offset at `pos` refers to.
+uoffset: Bytes -> Options -> VState -> I64 -> Result FbError Found
+uoffset b o s pos = do
+  s1 <-? in-buf b o s pos 4 "u32"
+  found s1 (wrapping-add-i64 pos (read-u32 b pos))
+
+-- | The vtable the table at `pos` names, inside the buffer.
+deref-soffset: Bytes -> Options -> VState -> I64 -> Result FbError Found
+deref-soffset b o s pos = do
+  s1 <-? in-buf b o s pos 4 "i32"
+  let off = read-i32 b pos
+  let x = wrapping-sub-i64 pos off
+  if x < 0 || bytes-len-i64 b <= x then Err (SignedOffsetOutOfBounds off pos) else found s1 x
+
+-- | The length at `pos` and the elements after it, `size` bytes each,
+-- aligned to `al`.
+vector-range: Bytes -> Options -> VState -> I64 -> I64 -> I64 -> String -> Result FbError Span
+vector-range b o s pos size al what = do
+  s1 <-? in-buf b o s pos 4 "u32"
+  let n = read-u32 b pos
+  let start = wrapping-add-i64 pos 4
+  _ <-? aligned start al what
+  s2 <-? range-in b o s1 start (wrapping-mul-i64 n size)
+  Ok (Span { sstate = s2, sstart = start, slen = n })
+
+-- | The string whose length is at `pos`: inside the buffer, UTF-8, and
+-- followed by a zero unless `onoterm`.
+check-string: Bytes -> Options -> VState -> I64 -> Result FbError VState
+check-string b o s pos = do
+  sp <-? vector-range b o s pos 1 1 "u8"
+  let end = wrapping-add-i64 sp.sstart sp.slen
+  let copy = bytes-new (nat-of sp.slen)
+  let _ = copy-bytes copy 0 b sp.sstart sp.slen
+  let terminated = end < bytes-len-i64 b && eq-i64 (read-u8 b end) 0
+  if is-none (string-from-bytes copy) then Err (Utf8Error sp.sstart)
+    else if not o.onoterm && not terminated then Err (MissingNullTerminator sp.sstart)
+    else Ok sp.sstate
+
+-- | Where field `slot` of the table at `tpos` is, 0 when it is absent.
+deref-field: Bytes -> Options -> VState -> I64 -> I64 -> I64 -> I64 -> Result FbError Found
+deref-field b o s tpos vt vlen slot =
+  if slot < vlen then do
+      s1 <-? in-buf b o s (wrapping-add-i64 vt slot) 2 "u16"
+      let off = read-u16 b (wrapping-add-i64 vt slot)
+      found s1 (if eq-i64 off 0 then 0 else wrapping-add-i64 tpos off)
+    else found s 0
+
+-- Steps -------------------------------------------------------------------------
+
+-- | Open the table at `pos`: its vtable checked, counted and its depth
+-- entered; its fields and then its closing are the next tasks.
+visit-table: Bytes -> Options -> Schema -> VState -> Nat -> I64 -> Result FbError Step
+visit-table b o sc s tidx pos = do
+  r <-? deref-soffset b o s pos
+  let vt = r.fat
+  s2 <-? in-buf b o r.fstate vt 2 "u16"
+  let vlen = read-u16 b vt
+  _ <-? aligned (wrapping-add-i64 vt vlen) 2 "u16"
+  s3 <-? range-in b o s2 vt vlen
+  let tables = wrapping-add-i64 s3.vtables 1
+  let depth = wrapping-add-i64 s3.vdepth 1
+  if o.otables < tables then Err TooManyTables
+    else if o.odepth < depth then Err DepthLimitReached
+    else case nth tidx sc.stables of
+      None -> Err (Misuse "the schema names a table it does not define")
+      Some def -> step-of [Fields pos vt vlen def.tfields, Leave] (mk-state s3.vsize tables depth)
+
+-- | The next field of the table at `tpos`: its value queued if present.
+field-step: Bytes -> Options -> VState -> I64 -> I64 -> I64 -> Field -> List Field -> Result FbError Step
+field-step b o s tpos vt vlen f more = case f.ftype of
+  FUnion alts -> union-step b o s tpos vt vlen f alts more
+  ty -> do
+    d <-? deref-field b o s tpos vt vlen (field-slot f.fid)
+    let rest = Fields tpos vt vlen more
+    if eq-i64 d.fat 0 then (if f.frequired then Err (MissingRequiredField f.fname) else step-of [rest] d.fstate)
+      else step-of [Value d.fat ty, rest] d.fstate
+
+lookup: I64 -> List (I64, Nat) -> Option Nat
+lookup k alts = case alts of
+  Nil -> None
+  Cons (key, t) rest -> if eq-i64 key k then Some t else lookup k rest
+
+-- | A union: its value and its discriminant both present or both absent; a
+-- discriminant naming a table queues that table, any other is accepted.
+union-step: Bytes -> Options -> VState -> I64 -> I64 -> I64 -> Field -> List (I64, Nat) -> List Field -> Result FbError Step
+union-step b o s tpos vt vlen f alts more = do
+  dv <-? deref-field b o s tpos vt vlen (field-slot f.fid)
+  dk <-? deref-field b o dv.fstate tpos vt vlen (field-slot (wrapping-sub-i64 f.fid 1))
+  let rest = Fields tpos vt vlen more
+  let has-v = not (eq-i64 dv.fat 0)
+  let has-k = not (eq-i64 dk.fat 0)
+  if not has-v && not has-k then (if f.frequired then Err (MissingRequiredField f.fname) else step-of [rest] dk.fstate)
+    else if has-v && has-k then union-value b o dk.fstate dk.fat dv.fat alts rest
+    else Err (InconsistentUnion f.fname)
+
+union-value: Bytes -> Options -> VState -> I64 -> I64 -> List (I64, Nat) -> Job -> Result FbError Step
+union-value b o s kpos vpos alts rest = do
+  s1 <-? in-buf b o s kpos 1 "u8"
+  case lookup (read-u8 b kpos) alts of
+    None -> step-of [rest] s1
+    Some t -> step-of [Value vpos (FTable t), rest] s1
+
+-- | The value of a field whose bytes start at `pos`.
+value-step: Bytes -> Options -> VState -> I64 -> FieldType -> Result FbError Step
+value-step b o s pos ty = case ty of
+  FScalar n -> do
+    s1 <-? in-buf b o s pos n (scalar-name n)
+    step-of Nil s1
+  FStruct n -> do
+    s1 <-? range-in b o s pos n
+    step-of Nil s1
+  FString -> do
+    u <-? uoffset b o s pos
+    s1 <-? check-string b o u.fstate u.fat
+    step-of Nil s1
+  FTable t -> do
+    u <-? uoffset b o s pos
+    step-of [Visit t u.fat] u.fstate
+  FVector e -> do
+    u <-? uoffset b o s pos
+    vector-step b o u.fstate u.fat e
+  FUnion _ -> Err (Misuse "a union is verified as a table's field")
+
+vector-step: Bytes -> Options -> VState -> I64 -> Elem -> Result FbError Step
+vector-step b o s pos e = case e of
+  EScalar n -> do
+    sp <-? vector-range b o s pos n n (scalar-name n)
+    step-of Nil sp.sstate
+  EStruct n -> do
+    sp <-? vector-range b o s pos n 1 "struct"
+    step-of Nil sp.sstate
+  _ -> do
+    sp <-? vector-range b o s pos 4 4 "ForwardsUOffset"
+    step-of [Elems sp.sstart sp.slen e] sp.sstate
+
+-- | The next of `n` offset elements at `pos`.
+elem-step: Bytes -> Options -> VState -> I64 -> I64 -> Elem -> Result FbError Step
+elem-step b o s pos n e =
+  if n <= 0 then step-of Nil s
+    else do
+      u <-? uoffset b o s pos
+      let rest = Elems (wrapping-add-i64 pos 4) (wrapping-sub-i64 n 1) e
+      elem-value b o u.fstate u.fat e rest
+
+elem-value: Bytes -> Options -> VState -> I64 -> Elem -> Job -> Result FbError Step
+elem-value b o s at e rest = case e of
+  ETable t -> step-of [Visit t at, rest] s
+  _ -> do
+    s1 <-? check-string b o s at
+    step-of [rest] s1
+
+step: Bytes -> Options -> Schema -> Job -> VState -> Result FbError Step
+step b o sc t s = case t of
+  Visit tidx pos -> visit-table b o sc s tidx pos
+  Fields tpos vt vlen fs -> (case fs of
+    Nil -> step-of Nil s
+    Cons f more -> field-step b o s tpos vt vlen f more)
+  Leave -> step-of Nil (mk-state s.vsize s.vtables (wrapping-sub-i64 s.vdepth 1))
+  Value pos ty -> value-step b o s pos ty
+  Elems pos n e -> elem-step b o s pos n e
+
+#[decreases(fuel)]
+run: Bytes -> Options -> Schema -> List Job -> VState -> Nat -> Result FbError Unit
+run b o sc tasks s fuel = if fuel == 0 then Err ApparentSizeTooLarge else
+  case tasks of
+    Nil -> Ok ()
+    Cons t rest -> case step b o sc t s of
+      Err e -> Err e
+      Ok next -> run b o sc (append-list next.ntasks rest) next.nstate (fuel - 1)
+
+widest: List TableDef -> Nat
+widest ts = case ts of
+  Nil -> 0
+  Cons t rest -> let w = list-length t.tfields in
+    let r = widest rest in
+    if r < w then w else r
+
+-- | The walk's bound: one task per byte the size limit allows, twice over,
+-- and each table's bookkeeping.
+fuel-for: Options -> Schema -> Nat
+fuel-for o sc = 2 * nat-of o.osize + nat-of o.otables * (widest sc.stables + 3) + 1
+
+-- | Verify the root table the offset at `pos` refers to.
+verify-at: Bytes -> Options -> Schema -> I64 -> Result FbError Unit
+verify-at b o sc pos = run b o sc [Value pos (FTable sc.sroot)] (mk-state 0 0 0) (fuel-for o sc)
+
+-- | Verify a buffer against `sc` with the default limits.
+verify: Bytes -> Schema -> Result FbError Unit
+verify b sc = verify-at b default-options sc 0
+
+verify-with: Options -> Bytes -> Schema -> Result FbError Unit
+verify-with o b sc = verify-at b o sc 0
+
+-- | Verify a buffer with its size in front.
+verify-size-prefixed: Bytes -> Schema -> Result FbError Unit
+verify-size-prefixed b sc = verify-at b default-options sc 4
+
+verify-size-prefixed-with: Options -> Bytes -> Schema -> Result FbError Unit
+verify-size-prefixed-with o b sc = verify-at b o sc 4

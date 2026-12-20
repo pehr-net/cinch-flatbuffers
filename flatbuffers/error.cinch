@@ -7,7 +7,7 @@
 import data/core
 import data/string
 
-export FbError (..), error-text, i64-text
+export FbError (..), error-text, error-kind, i64-text
 
 -- | `x` in decimal.
 i64-text: I64 -> String
@@ -42,3 +42,19 @@ error-text e = case e of
   DepthLimitReached -> "depth limit reached"
   Misuse m -> string-concat "builder misuse: " m
   TooLarge -> "a buffer cannot grow beyond 2 GiB"
+
+-- | The variant's name, as the Rust runtime's `InvalidFlatbuffer` spells it.
+error-kind: FbError -> String
+error-kind e = case e of
+  RangeOutOfBounds _ _ -> "RangeOutOfBounds"
+  Unaligned _ _ -> "Unaligned"
+  SignedOffsetOutOfBounds _ _ -> "SignedOffsetOutOfBounds"
+  MissingRequiredField _ -> "MissingRequiredField"
+  InconsistentUnion _ -> "InconsistentUnion"
+  Utf8Error _ -> "Utf8Error"
+  MissingNullTerminator _ -> "MissingNullTerminator"
+  TooManyTables -> "TooManyTables"
+  ApparentSizeTooLarge -> "ApparentSizeTooLarge"
+  DepthLimitReached -> "DepthLimitReached"
+  Misuse _ -> "Misuse"
+  TooLarge -> "TooLarge"

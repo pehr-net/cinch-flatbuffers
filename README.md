@@ -22,10 +22,15 @@ which this repository does not take. A table is read and verified through a sche
 | --- | --- | --- |
 | Builder: scalars, structs, strings, shared strings, vectors, tables, vtable sharing, `finish` with identifier and size prefix, `force-defaults` | Written | The Rust suite's 30 byte-layout tests (`tests/layout.cinch`) byte for byte; its 4 vtable-sharing tests (`tests/dedup.cinch`) |
 | Reader: scalars, tables by vtable slot, strings, vectors, root, identifier | Written | The Rust suite's monster check on the C++ and Python gold buffers and on our builder's monster, plain and size-prefixed (`tests/read.cinch`) |
-| Verifier, schema as data | Next | The Rust suite's verifier tests |
+| Verifier, schema as data: Rust's checks, limits, defaults and error variants | Written | The Rust suite's four verifier tests (every one-byte mutation of the example, too many tables, apparent size, depth) at the same thresholds, the gold buffers, and one test per error kind the Rust tests do not reach (`tests/verify.cinch`) |
 | Round-trip fuzzing with a seeded generator | Next | The Rust suite's `roundtrip_*` groups |
+| Vectors of unions, nested flatbuffers, fixed-size arrays in the verifier | Not yet | |
 
-38 tests, all passing on the VM.
+51 tests, all passing on the VM at `--opt-level` 0 and 2.
+
+A schema is a value: each table lists its fields (name, id, type, required), a type is a
+scalar or struct of so many bytes, a string, a table by index, a vector of one of those, or
+a union with its table alternatives. `tests/verify.cinch` writes Monster's schema that way.
 
 ## Working here
 
@@ -55,7 +60,7 @@ which this repository does not take. A table is read and verified through a sche
 
 | Path | What |
 | --- | --- |
-| `flatbuffers/` | The library: `build` (the builder), `read` (the reader), `error` (what can go wrong) |
+| `flatbuffers/` | The library: `build` (the builder), `read` (the reader), `verify` (the verifier), `error` (what can go wrong) |
 | `tests/` | The ported suite, one module per Rust test group, and `check` (outcomes, comparisons) |
 | `main.cinch` | Runs every test module. At the root, because the module root is the entry file's directory |
 | `gold/` | Buffers the C++ and Python builders wrote, and their schema |

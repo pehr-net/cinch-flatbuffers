@@ -1,0 +1,266 @@
+-- | The verifier: a port of the Rust integration tests' verifier tests
+-- (`verifier_one_byte_errors_do_not_crash`, `verifier_too_many_tables`,
+-- `verifier_apparent_size_too_large`, `verifier_in_too_deep`; google/flatbuffers
+-- v26.12.11, tests/rust_usage_test/tests/integration_test.rs, Apache-2.0),
+-- the gold buffers, and one test of ours per error the Rust tests do not
+-- reach. Monster's schema is gold/monster_test.fbs written as data, the
+-- fields these tests and the gold buffers use.
+
+import data/bytes
+import data/core
+import data/list
+import data/nat
+import data/option
+import data/result
+import data/string
+import flatbuffers/build
+import flatbuffers/error
+import flatbuffers/read
+import flatbuffers/verify
+import tests/check
+import tests/read
+
+export verify-tests
+
+-- Monster's schema ---------------------------------------------------------------
+
+-- Tables by index: 0 Monster, 1 Referrable, 2 TestSimpleTableWithEnum,
+-- 3 MyGame.Example2.Monster (no fields).
+monster-table: TableDef
+monster-table = TableDef { tname = "Monster", tfields = [
+  field "pos" 0 (FStruct 32),
+  field "mana" 1 (FScalar 2),
+  field "hp" 2 (FScalar 2),
+  required-field "name" 3 FString,
+  field "color" 6 (FScalar 1),
+  field "inventory" 5 (FVector (EScalar 1)),
+  field "testarrayoftables" 11 (FVector (ETable 0)),
+  field "testarrayofstring" 10 (FVector EString),
+  field "enemy" 12 (FTable 0),
+  field "test" 8 (FUnion [(1, 0), (2, 2), (3, 3)]),
+  field "test4" 9 (FVector (EStruct 4)),
+  field "vector_of_referrables" 35 (FVector (ETable 1)) ] }
+
+monster-schema: Schema
+monster-schema = Schema {
+  stables = [
+    monster-table,
+    TableDef { tname = "Referrable", tfields = [field "id" 0 (FScalar 8)] },
+    TableDef { tname = "TestSimpleTableWithEnum", tfields = [field "color" 0 (FScalar 1)] },
+    TableDef { tname = "MyGame.Example2.Monster", tfields = Nil } ],
+  sroot = 0 }
+
+enemy-slot: I64
+enemy-slot = field-slot 12
+
+referrables-slot: I64
+referrables-slot = field-slot 35
+
+-- Checks -------------------------------------------------------------------------
+
+expect-verified: String -> Result FbError Unit -> Option String
+expect-verified what r = case r of
+  Ok _ -> None
+  Err e -> Some (string-concat what (string-concat ": " (error-text e)))
+
+-- | `None` when `r` failed with the Rust variant `kind`.
+expect-kind: String -> Result FbError Unit -> String -> Option String
+expect-kind what r kind = case r of
+  Ok _ -> Some (string-concat what (string-concat ": verified, want " kind))
+  Err e -> if error-kind e == kind then None
+    else Some (string-concat what (string-concat ": got " (string-concat (error-text e) (string-concat ", want " kind))))
+
+with-tables: I64 -> Options
+with-tables n = Options { odepth = 64, otables = n, osize = 2147483648, onoterm = False }
+
+with-size: I64 -> Options
+with-size n = Options { odepth = 64, otables = 1000000, osize = n, onoterm = False }
+
+with-depth: I64 -> Options
+with-depth n = Options { odepth = n, otables = 1000000, osize = 2147483648, onoterm = False }
+
+finished: Builder -> Bytes
+finished b = case finished-data b of
+  Ok bytes -> bytes
+  Err _ -> bytes-new 0
+
+-- | A monster holding only its name (required) and one more offset field.
+named-monster: Builder -> I64 -> I64 -> I64 -> (Builder, I64)
+named-monster b name slot target =
+  let (b1, t) = start-table b in
+  let b2 = if eq-i64 target 0 then b1 else slot-offset b1 slot target in
+  let b3 = slot-offset b2 name-slot name in
+  end-table b3 t
+
+rep: Nat -> I64 -> List I64
+rep n x = if n == 0 then Nil else Cons x (rep (n - 1) x)
+
+-- The tests ---------------------------------------------------------------------
+
+verify-tests: Bytes -> Bytes -> List Outcome
+verify-tests cpp python = [
+  outcome "gold_cpp_example_data_verifies" [expect-verified "verify" (verify cpp monster-schema)],
+  outcome "gold_python_wire_data_verifies" [expect-verified "verify" (verify python monster-schema)],
+  outcome "library_code_example_data_verifies" [
+    expect-verified "verify" (verify (finished (example-monster False)) monster-schema),
+    expect-verified "size-prefixed" (verify-size-prefixed (finished (example-monster True)) monster-schema) ],
+  verifier-one-byte-errors-do-not-crash (),
+  verifier-too-many-tables (),
+  verifier-apparent-size-too-large (),
+  verifier-in-too-deep (),
+  missing-required-field (),
+  inconsistent-union (),
+  missing-null-terminator (),
+  invalid-utf8 (),
+  truncated-buffer (),
+  unaligned-root () ]
+
+-- | `bytes` with byte `i` raised by `d`, wrapping.
+mutated: Bytes -> I64 -> I64 -> Bytes
+mutated bytes i d =
+  let n = bytes-len-i64 bytes in
+  let out = bytes-new (nat-of n) in
+  let _ = copy-bytes out 0 bytes 0 n in
+  let _ = store-scalar out i 1 (bit-and-i64 (wrapping-add-i64 (load-scalar out i 1) d) 255) in
+  out
+
+-- | How many of the one-byte mutations at positions `i` to `n` verified; a
+-- verified one is read whole, as the Rust test formats it.
+#[decreases(n - i)]
+mutations-at: Bytes -> I64 -> I64 -> I64 -> I64 -> I64
+mutations-at bytes d i n ok =
+  if i < n then
+      let m = mutated bytes i d in
+      mutations-at bytes d (wrapping-add-i64 i 1) n (tally m ok)
+    else ok
+
+-- | `ok` plus one when `m` verifies, after reading every field the monster
+-- check reads.
+tally: Bytes -> I64 -> I64
+tally m ok = case verify m monster-schema of
+  Ok _ -> wrapping-add-i64 ok (if 0 <= count-checks (monster-checks m False False) then 1 else 0)
+  Err _ -> ok
+
+count-checks: List (Option String) -> I64
+count-checks cs = case cs of
+  Nil -> 0
+  Cons _ rest -> wrapping-add-i64 1 (count-checks rest)
+
+#[decreases(256 - d)]
+mutations: Bytes -> I64 -> I64 -> I64
+mutations bytes d ok =
+  if d < 256 then mutations bytes (wrapping-add-i64 d 1) (mutations-at bytes d 0 (bytes-len-i64 bytes) ok) else ok
+
+verifier-one-byte-errors-do-not-crash: Unit -> Outcome
+verifier-one-byte-errors-do-not-crash _ =
+  let bytes = finished (example-monster False) in
+  let ok = mutations bytes 1 0 in
+  outcome "verifier_one_byte_errors_do_not_crash" [
+    expect-true "every mutation verified or failed, and a verified one read" (0 <= ok) ]
+
+verifier-too-many-tables: Unit -> Outcome
+verifier-too-many-tables _ =
+  let (b1, rt) = start-table (builder-new ()) in
+  let b2 = slot-u64 b1 (field-slot 0) 42 0 in
+  let (b3, r) = end-table b2 rt in
+  let (b4, rs) = create-vector-offsets b3 (rep 500 r) in
+  let (b5, name) = create-string b4 "foo" in
+  let (b6, m) = named-monster b5 name referrables-slot rs in
+  let buf = finished (finish b6 m None) in
+  outcome "verifier_too_many_tables" [
+    expect-kind "max_tables 500" (verify-with (with-tables 500) buf monster-schema) "TooManyTables",
+    expect-verified "max_tables 502" (verify-with (with-tables 502) buf monster-schema) ]
+
+xs: Nat -> Bytes
+xs n = let out = bytes-new n in let _ = fill-x out 0 n in out
+
+fill-x: Bytes -> I64 -> Nat -> Unit
+fill-x b i k = if k == 0 then () else
+  let _ = store-scalar b i 1 88 in
+  fill-x b (wrapping-add-i64 i 1) (k - 1)
+
+verifier-apparent-size-too-large: Unit -> Outcome
+verifier-apparent-size-too-large _ =
+  let (b1, name) = create-string (builder-new ()) "foo" in
+  let (b2, s) = create-byte-string b1 (xs 1000) in
+  let (b3, strs) = create-vector-offsets b2 (rep 1000 s) in
+  let (b4, m) = named-monster b3 name testarrayofstring-slot strs in
+  let buf = finished (finish b4 m None) in
+  outcome "verifier_apparent_size_too_large" [
+    expect-true "under 5200 bytes" (bytes-len-i64 buf < 5200),
+    expect-kind "max_apparent_size 1000000" (verify-with (with-size 1000000) buf monster-schema) "ApparentSizeTooLarge",
+    expect-verified "max_apparent_size 1020000" (verify-with (with-size 1020000) buf monster-schema) ]
+
+#[decreases(k)]
+deep: Builder -> I64 -> I64 -> Nat -> (Builder, I64)
+deep b name prev k = if k == 0 then (b, prev) else
+  let (b1, m) = named-monster b name enemy-slot prev in
+  deep b1 name m (k - 1)
+
+verifier-in-too-deep: Unit -> Outcome
+verifier-in-too-deep _ =
+  let (b1, name) = create-string (builder-new ()) "foo" in
+  let (b2, top) = deep b1 name 0 11 in
+  let buf = finished (finish b2 top None) in
+  outcome "verifier_in_too_deep" [
+    expect-kind "max_depth 10" (verify-with (with-depth 10) buf monster-schema) "DepthLimitReached",
+    expect-verified "max_depth 11" (verify-with (with-depth 11) buf monster-schema) ]
+
+-- Ours: one test per error the Rust tests do not reach. --------------------------------
+
+missing-required-field: Unit -> Outcome
+missing-required-field _ =
+  let (b1, t) = start-table (builder-new ()) in
+  let b2 = slot-i16 b1 hp-slot 80 100 in
+  let (b3, m) = end-table b2 t in
+  outcome "verifier_missing_required_field" [
+    expect-kind "no name" (verify (finished (finish b3 m None)) monster-schema) "MissingRequiredField" ]
+
+inconsistent-union: Unit -> Outcome
+inconsistent-union _ =
+  let (b1, name) = create-string (builder-new ()) "foo" in
+  let (b2, t) = start-table b1 in
+  let b3 = slot-offset (slot-u8 b2 test-type-slot 1 0) name-slot name in
+  let (b4, m) = end-table b3 t in
+  outcome "verifier_inconsistent_union" [
+    expect-kind "a discriminant without a value" (verify (finished (finish b4 m None)) monster-schema) "InconsistentUnion" ]
+
+-- | The example monster with the first byte of "MyMonster"'s terminating
+-- zero (its last byte) changed to `x`.
+example-with-name-end: I64 -> Bytes
+example-with-name-end x =
+  let bytes = finished (example-monster False) in
+  let m = root-pos bytes in
+  let p = from-option 0 (get-ref bytes m name-slot) in
+  let out = mutated bytes (wrapping-add-i64 p (wrapping-add-i64 4 (read-u32 bytes p))) x in
+  out
+
+missing-null-terminator: Unit -> Outcome
+missing-null-terminator _ =
+  let bad = example-with-name-end 1 in
+  outcome "verifier_missing_null_terminator" [
+    expect-kind "default options" (verify bad monster-schema) "MissingNullTerminator",
+    expect-verified "ignore_missing_null_terminator"
+      (verify-with (Options { odepth = 64, otables = 1000000, osize = 2147483648, onoterm = True }) bad monster-schema) ]
+
+invalid-utf8: Unit -> Outcome
+invalid-utf8 _ =
+  let (b1, name) = create-byte-string (builder-new ()) (bytes-of [102, 255, 111]) in
+  let (b2, m) = named-monster b1 name 0 0 in
+  outcome "verifier_invalid_utf8" [
+    expect-kind "a 0xFF byte" (verify (finished (finish b2 m None)) monster-schema) "Utf8Error" ]
+
+truncated-buffer: Unit -> Outcome
+truncated-buffer _ =
+  let bytes = finished (example-monster False) in
+  let n = wrapping-sub-i64 (bytes-len-i64 bytes) 8 in
+  let short = bytes-new (nat-of n) in
+  let _ = copy-bytes short 0 bytes 0 n in
+  outcome "verifier_truncated_buffer" [
+    expect-true "the last 8 bytes gone, it does not verify" (is-err (verify short monster-schema)) ]
+
+unaligned-root: Unit -> Outcome
+unaligned-root _ =
+  let bytes = finished (example-monster False) in
+  outcome "verifier_unaligned_root" [
+    expect-kind "a root offset of 1" (verify (mutated bytes 0 (wrapping-sub-i64 1 (read-u8 bytes 0))) monster-schema) "Unaligned" ]
