@@ -61,7 +61,7 @@ multiplication, which `bv_decide` refuses); and the builder's and verifier's con
 Cost, 2026-12-20, `--opt-level 2`: the reader bench runs as before (pinned compiler 0.83 s,
 patched 0.45 s), and 200,000 monster builds take 1.68 s pinned and 1.45 s patched, before
 and after alike. To be proved, the code says `le-i64` where it said `<=`, `id + id` where it
-said `2 * id`, and calls six small helpers (`pad-for`, `byte0`, `byte1`, `join2`, `abs-of`,
+said `2 * id`, and calls eight small helpers (`pad-for`, `byte0`, `byte1`, `join2`, `abs-of`,
 `offset-to`, and in the reader `target-of`, `vtable-at`) where it wrote their arithmetic
 inline.
 
