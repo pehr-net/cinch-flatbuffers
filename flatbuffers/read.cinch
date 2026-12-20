@@ -2,344 +2,165 @@
 -- vtable, strings, vectors, the root. Port of the Rust runtime's reading half
 -- (google/flatbuffers v26.12.11, rust/flatbuffers/src/{table,vtable,vector,
 -- primitives}.rs, Apache-2.0), without its generated accessors: a field is
--- named by its id in the schema and read with the type the caller states.
+-- named by its vtable slot (`field-slot id` in flatbuffers/build) and read
+-- with the type the caller states.
 --
--- A position is an exact natural: a byte index into the buffer. Reading is in
--- two layers, and the checker proves every byte access in bounds:
---
--- * `load-*` take the bound as evidence (`(p + 4 <= bytes-len b) =>`) and
---   cannot be called without it; they make no check of their own.
--- * Everything else checks a bound once, with `decide`, and answers an
---   `FbError` where the buffer is too short. Nothing reads as a default.
---
--- A vector's elements are read under one bound for the whole vector
--- (`elem-u8`, `elem-u32`): with it and `i < n` the checker proves each
--- element's bound, so a loop over the elements checks nothing per element.
---
--- Reading does not verify a buffer: a malformed one can still answer wrong
--- values, inside the buffer. Verify a buffer from an untrusted source first
--- (flatbuffers/verify).
+-- A position is an absolute byte index into the buffer. These functions do
+-- not verify: a read outside the buffer gives 0 rather than failing, so an
+-- unverified buffer reads as garbage, never as a crash. Verify a buffer from
+-- an untrusted source first (flatbuffers/verify).
 
 import data/bool
 import data/bytes
 import data/core
 import data/float
 import data/machine
-import data/nat
 import data/option
-import data/result
 import data/string
-import flatbuffers/error
+import flatbuffers/build
 
-export load-u8, load-u16, load-u32, load-u64, join16, low-byte, high-byte
-export u8-at, i8-at, u16-at, i16-at, u32-at, i32-at, u64-at, i64-at, f32-at, f64-at, bool-at
-export pos-i64, follow, root, size-prefixed-root, has-identifier
-export field-slot-of, vtable-of, field-at
-export get-u8, get-i8, get-u16, get-i16, get-u32, get-i32, get-u64, get-i64, get-f32, get-f64, get-bool
-export get-ref, string-at, get-string, vector-len, vector-at, elem-u8, elem-u32
+export read-u8, read-i8, read-u16, read-i16, read-u32, read-i32, read-u64, read-i64, read-f32, read-f64, read-bool
+export root-pos, size-prefixed-root-pos, has-identifier
+export field-pos, get-scalar, get-signed, get-bool, get-f32, get-f64
+export get-ref, string-at, get-string, vector-len, vector-elem, vector-at
 
--- Loads under evidence -------------------------------------------------------
+-- Scalars ---------------------------------------------------------------------
 
-#[recursion("none")]
-#[no-alloc]
-load-u8: (p < bytes-len b) => (b: Bytes) -> (p: Nat) -> U8
-load-u8 b p = bytes-get-u8 b p
+read-u8: Bytes -> I64 -> I64
+read-u8 b p = load-scalar b p 1
 
-#[recursion("none")]
-#[no-alloc]
-load-u16: (p + 2 <= bytes-len b) => (b: Bytes) -> (p: Nat) -> U16
-load-u16 b p = join16 (bytes-get-u8 b p) (bytes-get-u8 b (p + 1))
+read-u16: Bytes -> I64 -> I64
+read-u16 b p = load-scalar b p 2
 
-#[recursion("none")]
-#[no-alloc]
-load-u32: (p + 4 <= bytes-len b) => (b: Bytes) -> (p: Nat) -> U32
-load-u32 b p = bytes-load-le32 b p
+read-u32: Bytes -> I64 -> I64
+read-u32 b p = load-scalar b p 4
 
-#[recursion("none")]
-#[no-alloc]
-load-u64: (p + 8 <= bytes-len b) => (b: Bytes) -> (p: Nat) -> U64
-load-u64 b p = bytes-load-le64 b p
+-- | The 8 bytes at `p` as an `I64`: a `u64` above the `i64` range reads
+-- negative, its bits unchanged.
+read-u64: Bytes -> I64 -> I64
+read-u64 b p = load-scalar b p 8
 
--- | A little-endian `u16` from its two bytes.
-join16: U8 -> U8 -> U16
-join16 lo hi = bit-or-u16 (wrapping-u8-to-u16 lo) (wrapping-shl-u16 (wrapping-u8-to-u16 hi) 8)
+read-i64: Bytes -> I64 -> I64
+read-i64 b p = load-scalar b p 8
 
-low-byte: U16 -> U8
-low-byte x = wrapping-u16-to-u8 x
+-- | `v`, `bits` wide, sign-extended.
+sign-extend: I64 -> I64 -> I64
+sign-extend bits v =
+  let shift = wrapping-i64-to-u32 (wrapping-sub-i64 64 bits) in
+  wrapping-shr-i64 (wrapping-shl-i64 v shift) shift
 
-high-byte: U16 -> U8
-high-byte x = wrapping-u16-to-u8 (wrapping-shr-u16 x 8)
+read-i8: Bytes -> I64 -> I64
+read-i8 b p = sign-extend 8 (read-u8 b p)
 
--- `join16` keeps both bytes: each is read back from the `u16` it makes.
-proof join16-low: (lo: U8) -> (hi: U8) -> low-byte (join16 lo hi) == lo
-join16-low lo hi = by bv_decide
+read-i16: Bytes -> I64 -> I64
+read-i16 b p = sign-extend 16 (read-u16 b p)
 
-proof join16-high: (lo: U8) -> (hi: U8) -> high-byte (join16 lo hi) == hi
-join16-high lo hi = by bv_decide
+read-i32: Bytes -> I64 -> I64
+read-i32 b p = sign-extend 32 (read-u32 b p)
 
--- Checked reads -----------------------------------------------------------------
+read-f32: Bytes -> I64 -> F32
+read-f32 b p = f32-from-bits (wrapping-i64-to-u32 (read-u32 b p))
 
--- | A position as the `I64` an `FbError` carries; -1 past the `I64` range.
-pos-i64: Nat -> I64
-pos-i64 n = case checked-nat-to-i64 n of
-  Some x -> x
-  None -> -1
+read-f64: Bytes -> I64 -> F64
+read-f64 b p = f64-from-bits (wrapping-i64-to-u64 (read-u64 b p))
 
-out-of-range: Nat -> Nat -> FbError
-out-of-range p n = RangeOutOfBounds (pos-i64 p) (pos-i64 (p + n))
-
-u8-at: Bytes -> Nat -> Result FbError U8
-u8-at b p = case decide (p < bytes-len b) of
-  Yes _ -> Ok (load-u8 b p)
-  No _ -> Err (out-of-range p 1)
-
-u16-at: Bytes -> Nat -> Result FbError U16
-u16-at b p = case decide (p + 2 <= bytes-len b) of
-  Yes _ -> Ok (load-u16 b p)
-  No _ -> Err (out-of-range p 2)
-
-u32-at: Bytes -> Nat -> Result FbError U32
-u32-at b p = case decide (p + 4 <= bytes-len b) of
-  Yes _ -> Ok (load-u32 b p)
-  No _ -> Err (out-of-range p 4)
-
-u64-at: Bytes -> Nat -> Result FbError U64
-u64-at b p = case decide (p + 8 <= bytes-len b) of
-  Yes _ -> Ok (load-u64 b p)
-  No _ -> Err (out-of-range p 8)
-
-i8-at: Bytes -> Nat -> Result FbError I8
-i8-at b p = do
-  v <-? u8-at b p
-  Ok (wrapping-u8-to-i8 v)
-
-i16-at: Bytes -> Nat -> Result FbError I16
-i16-at b p = do
-  v <-? u16-at b p
-  Ok (wrapping-u16-to-i16 v)
-
-i32-at: Bytes -> Nat -> Result FbError I32
-i32-at b p = do
-  v <-? u32-at b p
-  Ok (wrapping-u32-to-i32 v)
-
-i64-at: Bytes -> Nat -> Result FbError I64
-i64-at b p = do
-  v <-? u64-at b p
-  Ok (wrapping-u64-to-i64 v)
-
-f32-at: Bytes -> Nat -> Result FbError F32
-f32-at b p = do
-  v <-? u32-at b p
-  Ok (f32-from-bits v)
-
-f64-at: Bytes -> Nat -> Result FbError F64
-f64-at b p = do
-  v <-? u64-at b p
-  Ok (f64-from-bits v)
-
-bool-at: Bytes -> Nat -> Result FbError Bool
-bool-at b p = do
-  v <-? u8-at b p
-  Ok (not (u8-to-nat v == 0))
+read-bool: Bytes -> I64 -> Bool
+read-bool b p = not (eq-i64 (read-u8 b p) 0)
 
 -- The root -------------------------------------------------------------------
 
--- | The position the unsigned offset at `p` refers to.
-follow: Bytes -> Nat -> Result FbError Nat
-follow b p = do
-  off <-? u32-at b p
-  Ok (p + u32-to-nat off)
-
 -- | The root table's position.
-root: Bytes -> Result FbError Nat
-root b = follow b 0
+root-pos: Bytes -> I64
+root-pos b = read-u32 b 0
 
 -- | The root table's position in a buffer with its size in front.
-size-prefixed-root: Bytes -> Result FbError Nat
-size-prefixed-root b = follow b 4
+size-prefixed-root-pos: Bytes -> I64
+size-prefixed-root-pos b = wrapping-add-i64 4 (read-u32 b 4)
 
 -- | Whether the buffer carries the 4-character file identifier `ident`.
 has-identifier: Bytes -> String -> Bool -> Bool
 has-identifier b ident prefixed =
+  let at = if prefixed then 8 else 4 in
   let want = string-to-bytes ident in
-  bytes-len want == 4 && same-at b (if prefixed then 8 else 4) want 0 4
+  eq-i64 (bytes-len-i64 want) 4 && same-at b at want 0
 
-#[decreases(k)]
-same-at: Bytes -> Nat -> Bytes -> Nat -> Nat -> Bool
-same-at b at want i k = if k == 0 then True
-  else same-byte b (at + i) want i && same-at b at want (i + 1) (k - 1)
-
-same-byte: Bytes -> Nat -> Bytes -> Nat -> Bool
-same-byte b p want i = case u8-at b p of
-  Err _ -> False
-  Ok x -> byte-is want i x
-
-byte-is: Bytes -> Nat -> U8 -> Bool
-byte-is want i x = case u8-at want i of
-  Err _ -> False
-  Ok y -> u8-to-nat x == u8-to-nat y
+#[decreases(4 - i)]
+same-at: Bytes -> I64 -> Bytes -> I64 -> Bool
+same-at b at want i =
+  if i < 4 then eq-i64 (read-u8 b (wrapping-add-i64 at i)) (load-scalar want i 1) && same-at b at want (wrapping-add-i64 i 1)
+    else True
 
 -- Tables ---------------------------------------------------------------------
 
--- | The vtable slot of field `id`: after the vtable's two `u16` lengths, two
--- bytes a field.
-field-slot-of: Nat -> Nat
-field-slot-of id = 4 + 2 * id
+-- | The position of the field at vtable slot `slot` of the table at `table`,
+-- or 0 when the field is absent (its vtable is shorter, or the entry is 0).
+field-pos: Bytes -> I64 -> I64 -> I64
+field-pos b table slot =
+  let vt = wrapping-sub-i64 table (read-i32 b table) in
+  let vlen = read-u16 b vt in
+  if wrapping-add-i64 slot 2 <= vlen then
+      let off = read-u16 b (wrapping-add-i64 vt slot) in
+      if eq-i64 off 0 then 0 else wrapping-add-i64 table off
+    else 0
 
--- Two fields never share a slot.
-proof slots-distinct: (a: Nat) -> (c: Nat) -> (h: 4 + 2 * a == 4 + 2 * c) -> a == c
-slots-distinct a c h = by omega
+-- | An unsigned scalar field `size` bytes wide, or `default` when absent.
+get-scalar: Bytes -> I64 -> I64 -> I64 -> I64 -> I64
+get-scalar b table slot size default =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then default else load-scalar b p size
 
--- | The vtable of the table at `table`: the signed offset there, subtracted.
-vtable-of: Bytes -> Nat -> Result FbError Nat
-vtable-of b table = do
-  soff <-? i32-at b table
-  vtable-from table (i32-to-i64 soff)
+-- | A signed scalar field, sign-extended from `size` bytes.
+get-signed: Bytes -> I64 -> I64 -> I64 -> I64 -> I64
+get-signed b table slot size default =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then default
+    else if eq-i64 size 8 then read-i64 b p
+    else sign-extend (wrapping-mul-i64 size 8) (load-scalar b p size)
 
-vtable-from: Nat -> I64 -> Result FbError Nat
-vtable-from table s =
-  if 0 < s then below table s (checked-nat-from-i64 s)
-    else above table s (checked-nat-from-i64 (wrapping-sub-i64 0 s))
+get-bool: Bytes -> I64 -> I64 -> Bool -> Bool
+get-bool b table slot default =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then default else read-bool b p
 
-below: Nat -> I64 -> Option Nat -> Result FbError Nat
-below table s k = case k of
-  None -> Err (SignedOffsetOutOfBounds s (pos-i64 table))
-  Some n -> if n <= table then Ok (table - n) else Err (SignedOffsetOutOfBounds s (pos-i64 table))
+get-f32: Bytes -> I64 -> I64 -> F32 -> F32
+get-f32 b table slot default =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then default else read-f32 b p
 
-above: Nat -> I64 -> Option Nat -> Result FbError Nat
-above table s k = case k of
-  None -> Err (SignedOffsetOutOfBounds s (pos-i64 table))
-  Some n -> Ok (table + n)
+get-f64: Bytes -> I64 -> I64 -> F64 -> F64
+get-f64 b table slot default =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then default else read-f64 b p
 
--- | Where field `id` of the table at `table` is, `None` when it is absent
--- (its vtable is shorter, or the entry is 0).
-field-at: Bytes -> Nat -> Nat -> Result FbError (Option Nat)
-field-at b table id = do
-  vt <-? vtable-of b table
-  vlen <-? u16-at b vt
-  field-in b table vt (u16-to-nat vlen) (field-slot-of id)
-
-field-in: Bytes -> Nat -> Nat -> Nat -> Nat -> Result FbError (Option Nat)
-field-in b table vt vlen slot =
-  if slot + 2 <= vlen then entry b table (vt + slot) else Ok None
-
-entry: Bytes -> Nat -> Nat -> Result FbError (Option Nat)
-entry b table at = do
-  off <-? u16-at b at
-  let n = u16-to-nat off
-  Ok (if n == 0 then None else Some (table + n))
-
--- | Field `id` read by `read` at its position, or `default` when absent.
-with-field: Bytes -> Nat -> Nat -> a -> (Nat -> Result FbError a) -> Result FbError a
-with-field b table id default read = do
-  at <-? field-at b table id
-  present-or at default read
-
-present-or: Option Nat -> a -> (Nat -> Result FbError a) -> Result FbError a
-present-or at default read = case at of
-  None -> Ok default
-  Some p -> read p
-
-get-u8: Bytes -> Nat -> Nat -> U8 -> Result FbError U8
-get-u8 b t id d = with-field b t id d (u8-at b)
-
-get-i8: Bytes -> Nat -> Nat -> I8 -> Result FbError I8
-get-i8 b t id d = with-field b t id d (i8-at b)
-
-get-u16: Bytes -> Nat -> Nat -> U16 -> Result FbError U16
-get-u16 b t id d = with-field b t id d (u16-at b)
-
-get-i16: Bytes -> Nat -> Nat -> I16 -> Result FbError I16
-get-i16 b t id d = with-field b t id d (i16-at b)
-
-get-u32: Bytes -> Nat -> Nat -> U32 -> Result FbError U32
-get-u32 b t id d = with-field b t id d (u32-at b)
-
-get-i32: Bytes -> Nat -> Nat -> I32 -> Result FbError I32
-get-i32 b t id d = with-field b t id d (i32-at b)
-
-get-u64: Bytes -> Nat -> Nat -> U64 -> Result FbError U64
-get-u64 b t id d = with-field b t id d (u64-at b)
-
-get-i64: Bytes -> Nat -> Nat -> I64 -> Result FbError I64
-get-i64 b t id d = with-field b t id d (i64-at b)
-
-get-f32: Bytes -> Nat -> Nat -> F32 -> Result FbError F32
-get-f32 b t id d = with-field b t id d (f32-at b)
-
-get-f64: Bytes -> Nat -> Nat -> F64 -> Result FbError F64
-get-f64 b t id d = with-field b t id d (f64-at b)
-
-get-bool: Bytes -> Nat -> Nat -> Bool -> Result FbError Bool
-get-bool b t id d = with-field b t id d (bool-at b)
-
--- | The position an offset field refers to (a table, a string or a vector),
--- `None` when the field is absent.
-get-ref: Bytes -> Nat -> Nat -> Result FbError (Option Nat)
-get-ref b table id = do
-  at <-? field-at b table id
-  follow-some b at
-
-follow-some: Bytes -> Option Nat -> Result FbError (Option Nat)
-follow-some b at = case at of
-  None -> Ok None
-  Some p -> map-result Some (follow b p)
+-- | The position an offset field refers to: a table, a string or a vector.
+get-ref: Bytes -> I64 -> I64 -> Option I64
+get-ref b table slot =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then None else Some (wrapping-add-i64 p (read-u32 b p))
 
 -- Strings and vectors ---------------------------------------------------------
 
--- | The string whose length is at `p`, when its bytes lie in the buffer and
--- are UTF-8.
-string-at: Bytes -> Nat -> Result FbError String
-string-at b p = do
-  len <-? u32-at b p
-  string-of b (p + 4) (u32-to-nat len)
+-- | The string whose length is at `p`, when its bytes are valid UTF-8.
+string-at: Bytes -> I64 -> Option String
+string-at b p =
+  let n = read-u32 b p in
+  let out = bytes-new (nat-of n) in
+  let _ = copy-bytes out 0 b (wrapping-add-i64 p 4) n in
+  string-from-bytes out
 
-string-of: Bytes -> Nat -> Nat -> Result FbError String
-string-of b start n = case decide (start + n <= bytes-len b) of
-  Yes _ -> decode (copy-out b start n) start
-  No _ -> Err (out-of-range start n)
-
-copy-out: (start + n <= bytes-len b) => (b: Bytes) -> (start: Nat) -> (n: Nat) -> Bytes
-copy-out b start n =
-  let out = bytes-new n in
-  let _ = bytes-copy-range out b 0 start n in
-  out
-
-decode: Bytes -> Nat -> Result FbError String
-decode bytes start = case string-from-bytes bytes of
-  Some s -> Ok s
-  None -> Err (Utf8Error (pos-i64 start))
-
--- | A string field, `None` when absent.
-get-string: Bytes -> Nat -> Nat -> Result FbError (Option String)
-get-string b table id = do
-  at <-? get-ref b table id
-  string-some b at
-
-string-some: Bytes -> Option Nat -> Result FbError (Option String)
-string-some b at = case at of
-  None -> Ok None
-  Some p -> map-result Some (string-at b p)
+get-string: Bytes -> I64 -> I64 -> Option String
+get-string b table slot = case get-ref b table slot of
+  None -> None
+  Some p -> string-at b p
 
 -- | The element count of the vector at `p`.
-vector-len: Bytes -> Nat -> Result FbError Nat
-vector-len b p = map-result u32-to-nat (u32-at b p)
+vector-len: Bytes -> I64 -> I64
+vector-len b p = read-u32 b p
 
--- | The position element `i` of the vector of offsets at `p` refers to.
-vector-at: Bytes -> Nat -> Nat -> Result FbError Nat
-vector-at b p i = do
-  n <-? vector-len b p
-  if i < n then follow b (p + 4 + 4 * i) else Err (Misuse "vector index past its end")
+-- | The position of element `i` of the vector at `p`, elements `size` bytes.
+vector-elem: I64 -> I64 -> I64 -> I64
+vector-elem p size i = wrapping-add-i64 (wrapping-add-i64 p 4) (wrapping-mul-i64 size i)
 
--- | Byte element `i` of the vector at `p`, under the bound of all `n`.
-#[recursion("none")]
-#[no-alloc]
-elem-u8: (p + 4 + n <= bytes-len b, i < n) => (b: Bytes) -> (p: Nat) -> (n: Nat) -> (i: Nat) -> U8
-elem-u8 b p n i = load-u8 b (p + 4 + i)
-
--- | Four-byte element `i` of the vector at `p`, under the bound of all `n`.
-#[recursion("none")]
-#[no-alloc]
-elem-u32: (p + 4 + 4 * n <= bytes-len b, i < n) => (b: Bytes) -> (p: Nat) -> (n: Nat) -> (i: Nat) -> U32
-elem-u32 b p n i = load-u32 b (p + 4 + 4 * i)
+-- | The position element `i` of a vector of offsets refers to.
+vector-at: Bytes -> I64 -> I64 -> I64
+vector-at b p i = let e = vector-elem p 4 i in wrapping-add-i64 e (read-u32 b e)

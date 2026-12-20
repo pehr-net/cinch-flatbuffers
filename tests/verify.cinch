@@ -230,31 +230,10 @@ inconsistent-union _ =
 example-with-name-end: I64 -> Bytes
 example-with-name-end x =
   let bytes = finished (example-monster False) in
-  mutated bytes (name-end bytes) x
-
--- | Where "MyMonster"'s terminating zero is in `b`; 0 if it cannot be read.
-name-end: Bytes -> I64
-name-end b = case name-end-at b of
-  Ok e -> e
-  Err _ -> 0
-
-name-end-at: Bytes -> Result FbError I64
-name-end-at b = do
-  m <-? root b
-  r <-? get-ref b m name-id
-  p <-? present r
-  n <-? u32-at b p
-  Ok (pos-i64 (p + 4 + u32-to-nat n))
-
-present: Option Nat -> Result FbError Nat
-present r = case r of
-  Some p -> Ok p
-  None -> Err (Misuse "absent")
-
-first-byte: Bytes -> I64
-first-byte b = case u8-at b 0 of
-  Ok v -> u8-to-i64 v
-  Err _ -> 0
+  let m = root-pos bytes in
+  let p = from-option 0 (get-ref bytes m name-slot) in
+  let out = mutated bytes (wrapping-add-i64 p (wrapping-add-i64 4 (read-u32 bytes p))) x in
+  out
 
 missing-null-terminator: Unit -> Outcome
 missing-null-terminator _ =
@@ -284,4 +263,4 @@ unaligned-root: Unit -> Outcome
 unaligned-root _ =
   let bytes = finished (example-monster False) in
   outcome "verifier_unaligned_root" [
-    expect-kind "a root offset of 1" (verify (mutated bytes 0 (wrapping-sub-i64 1 (first-byte bytes))) monster-schema) "Unaligned" ]
+    expect-kind "a root offset of 1" (verify (mutated bytes 0 (wrapping-sub-i64 1 (read-u8 bytes 0))) monster-schema) "Unaligned" ]

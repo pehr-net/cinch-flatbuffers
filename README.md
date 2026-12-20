@@ -1,8 +1,8 @@
 # cinch-flatbuffers
 
 A FlatBuffers runtime in Cinch: a builder that writes the
-bytes the reference builders write, a reader whose every byte access the checker proves in
-bounds, and a verifier driven by a schema given as data. It ports the Rust runtime (google/flatbuffers v26.12.11,
+bytes the reference builders write, and, to come, a reader and a verifier driven by a
+schema given as data. It ports the Rust runtime (google/flatbuffers v26.12.11,
 `rust/flatbuffers/`, Apache-2.0) and its test suite, so whether this library is right is
 answered by the same tests the Rust crate passes.
 
@@ -21,7 +21,7 @@ which this repository does not take. A table is read and verified through a sche
 | Part | State | Tests |
 | --- | --- | --- |
 | Builder: scalars, structs, strings, shared strings, vectors, tables, vtable sharing, `finish` with identifier and size prefix, `force-defaults` | Written | The Rust suite's 30 byte-layout tests (`tests/layout.cinch`) byte for byte; its 4 vtable-sharing tests (`tests/dedup.cinch`) |
-| Reader: scalars, tables by field id, strings, vectors, root, identifier; every access proved in bounds | Written | The Rust suite's monster check on the C++ and Python gold buffers and on our builder's monster, plain and size-prefixed (`tests/read.cinch`) |
+| Reader: scalars, tables by vtable slot, strings, vectors, root, identifier | Written | The Rust suite's monster check on the C++ and Python gold buffers and on our builder's monster, plain and size-prefixed (`tests/read.cinch`) |
 | Verifier, schema as data: Rust's checks, limits, defaults and error variants | Written | The Rust suite's four verifier tests (every one-byte mutation of the example, too many tables, apparent size, depth) at the same thresholds, the gold buffers, and one test per error kind the Rust tests do not reach (`tests/verify.cinch`) |
 | Round-trip fuzzing with a seeded generator | Next | The Rust suite's `roundtrip_*` groups |
 | Vectors of unions, nested flatbuffers, fixed-size arrays in the verifier | Not yet | |
@@ -31,34 +31,6 @@ which this repository does not take. A table is read and verified through a sche
 A schema is a value: each table lists its fields (name, id, type, required), a type is a
 scalar or struct of so many bytes, a string, a table by index, a vector of one of those, or
 a union with its table alternatives. `tests/verify.cinch` writes Monster's schema that way.
-
-## What is proved, and what is tested
-
-Cinch checks proofs as part of compiling, so some of this library's correctness is proved
-rather than tested. Today that covers the reader (`flatbuffers/read`):
-
-| Claim | How |
-| --- | --- |
-| No read outside the buffer | The loads take their bound as a precondition (`(p + 4 <= bytes-len b) =>`); every other read gets it from one `decide`, and a short buffer is an `FbError`, never a default |
-| A loop over a vector checks nothing per element | `elem-u8` and `elem-u32` need the whole vector's bound and `i < n`; the checker derives each element's bound from them |
-| A `u16` keeps both its bytes | `join16-low`, `join16-high`, by `bv_decide` |
-| Two fields never share a vtable slot | `slots-distinct`, by `omega` |
-| The loads and element reads neither allocate nor recurse | `#[no-alloc]`, `#[recursion("none")]`, verified and listed in `build/main.manifest.json` |
-| Signed values are the bits read | The language's own `wrapping-u16-to-i16` and kin; no sign extension of ours |
-| Every function terminates | The checker, with a measure where recursion is not structural |
-
-The proofs are not vacuous: a read one byte late, a vector bound one byte short, a check
-one byte short, the high byte shifted by 7 and a false slot claim are each refused, with
-the unmet obligation or a counterexample (2026-12-20, on the VM).
-
-What stays tested: that the values read are the values written (the builder writes into
-mutable bytes, and Cinch drops a proof's facts across a mutation), that the verifier's
-acceptance implies every read succeeds, and the builder and verifier themselves, which
-still work on `I64` positions with checks at run time.
-
-The cost: reading the whole example monster 200,000 times takes 0.74 s against 0.54 s with
-the reader this replaced (`--opt-level 2`, best of three about the same), most likely the
-`Result` each read returns; not yet measured apart.
 
 ## Working here
 
