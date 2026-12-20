@@ -58,9 +58,9 @@ proved: that a value stored as `n` bytes loads back as its low `n` bits (that st
 through `Bytes`); that vector elements do not overlap (a law over `size * i` needs 64-bit
 multiplication, which `bv_decide` refuses); and the builder's and verifier's control flow.
 
-Cost, 2026-12-20, `--opt-level 2`: the reader bench runs as before (pinned compiler 0.83 s,
-patched 0.45 s), and 200,000 monster builds take 1.68 s pinned and 1.45 s patched, before
-and after alike. To be proved, the code says `le-i64` where it said `<=`, `id + id` where it
+Cost, 2026-12-20, `--opt-level 2`: the reader bench runs as before (pinned compiler 0.83 s;
+cinch-arrow's patches 0001 to 0005, the series that day, 0.45 s), and 200,000 monster
+builds take 1.68 s pinned and 1.45 s with those patches, before and after alike. To be proved, the code says `le-i64` where it said `<=`, `id + id` where it
 said `2 * id`, and calls eight small helpers (`pad-for`, `byte0`, `byte1`, `join2`, `abs-of`,
 `offset-to`, and in the reader `target-of`, `vtable-at`) where it wrote their arithmetic
 inline.
@@ -92,11 +92,13 @@ inline.
   runner --bench --patched    # with cinch-arrow's patched compiler
   ```
 
-  2026-12-20, `--opt-level 2`: pinned compiler, unchecked 0.89 s, proved 0.90 s; patched
-  (cinch-arrow patches 0001 to 0005), unchecked 0.42 s, proved 0.55 s. The same proved
-  reader text ran in 0.37 s inside a program that also carried a `Nat`-position reader
-  (commit fa5600a's tree), so under whole-program lowering its speed depends on the rest
-  of the program; the cause is not yet found.
+  2026-12-20, `--opt-level 2`: pinned compiler, unchecked 0.82 s, proved 0.79 s; patched
+  (cinch-arrow patches 0003, 0004 and 0006), unchecked 0.09 s, proved 0.21 s. The pinned
+  compiler links the standard library as a prebuilt object the optimiser cannot see into,
+  which costs both readers most of their time; 0006 lowers it with the program at
+  `--opt-level 2`, and the pinned compiler does the same under `CINCH_BASE_ARTIFACT=0`.
+  The gap that remains is exact `Nat`'s tag test and overflow guard on each operation
+  (cinch-arrow friction item 29), so the shipped reader stays on `I64`.
 - **Port, don't invent.** Each test keeps its Rust name in its outcome, so a failure here
   names the Rust test to read. Byte expectations are copied from the Rust source; when one
   fails, check the transcription against the Rust comments first (they split a 4-byte
