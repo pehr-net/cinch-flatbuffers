@@ -18,7 +18,7 @@ import flatbuffers/read
 import tests/check
 
 export read-tests, example-monster, monster-checks
-export pos-slot, mana-slot, hp-slot, name-slot, inventory-slot, test-type-slot, test-slot, test4-slot, testarrayofstring-slot
+export name-id, pos-slot, mana-slot, hp-slot, name-slot, inventory-slot, test-type-slot, test-slot, test4-slot, testarrayofstring-slot
 
 -- Monster's fields, by id in monster_test.fbs.
 pos-slot: I64
@@ -48,6 +48,34 @@ test4-slot = field-slot 9
 testarrayofstring-slot: I64
 testarrayofstring-slot = field-slot 10
 
+-- The same fields by id, for the reader.
+pos-id: Nat
+pos-id = 0
+
+mana-id: Nat
+mana-id = 1
+
+hp-id: Nat
+hp-id = 2
+
+name-id: Nat
+name-id = 3
+
+inventory-id: Nat
+inventory-id = 5
+
+test-type-id: Nat
+test-type-id = 7
+
+test-id: Nat
+test-id = 8
+
+test4-id: Nat
+test4-id = 9
+
+testarrayofstring-id: Nat
+testarrayofstring-id = 10
+
 read-tests: Bytes -> Bytes -> List Outcome
 read-tests cpp python = [
   outcome "gold_cpp_example_data_is_accessible_and_correct" (monster-checks cpp True False),
@@ -62,53 +90,124 @@ built-checks prefixed = case finished-data (example-monster prefixed) of
 
 expect-str: String -> Option String -> String -> Option String
 expect-str what got want = case got of
-  None -> Some (string-concat what ": absent or not UTF-8")
+  None -> Some (string-concat what ": absent")
   Some s -> if s == want then None else Some (string-concat what (string-concat ": got " s))
 
-expect-f64: String -> F64 -> F64 -> Option String
-expect-f64 what got want = expect-true what (feq-f64 got want)
+failed: String -> FbError -> Option String
+failed what e = Some (string-concat what (string-concat ": " (error-text e)))
 
-sum-u8s: Bytes -> I64 -> I64 -> I64 -> I64
-sum-u8s b p n acc = sum-u8s-from b p 0 n acc
+expect-r: String -> Result FbError I64 -> I64 -> Option String
+expect-r what r want = case r of
+  Err e -> failed what e
+  Ok v -> expect-i64 what v want
 
-#[decreases(n - i)]
-sum-u8s-from: Bytes -> I64 -> I64 -> I64 -> I64 -> I64
-sum-u8s-from b p i n acc =
-  if i < n then sum-u8s-from b p (wrapping-add-i64 i 1) n (wrapping-add-i64 acc (read-u8 b (vector-elem p 1 i))) else acc
+expect-rf: String -> Result FbError F64 -> F64 -> Option String
+expect-rf what r want = case r of
+  Err e -> failed what e
+  Ok v -> expect-true what (feq-f64 v want)
+
+expect-rs: String -> Result FbError (Option String) -> String -> Option String
+expect-rs what r want = case r of
+  Err e -> failed what e
+  Ok got -> expect-str what got want
+
+expect-rstr: String -> Result FbError String -> String -> Option String
+expect-rstr what r want = case r of
+  Err e -> failed what e
+  Ok got -> expect-str what (Some got) want
+
+-- | A field's position, 0 when it is absent or cannot be read; the checks
+-- that read at it then fail by name.
+opt-at: Result FbError (Option Nat) -> Nat
+opt-at r = case r of
+  Ok (Some p) -> p
+  _ -> 0
+
+-- | The sum of the byte vector at `p`: its bound checked once, then each
+-- element read under it with no check of its own.
+sum-u8s: Bytes -> Nat -> Result FbError I64
+sum-u8s b p = do
+  n <-? vector-len b p
+  sum-checked b p n
+
+sum-checked: Bytes -> Nat -> Nat -> Result FbError I64
+sum-checked b p n = case decide (p + 4 + n <= bytes-len b) of
+  Yes _ -> Ok (pos-i64 (sum-elems b p n 0 n 0))
+  No _ -> Err (Misuse "a byte vector past the buffer's end")
+
+#[decreases(k)]
+sum-elems: (p + 4 + n <= bytes-len b, i + k == n) => (b: Bytes) -> (p: Nat) -> (n: Nat) -> (i: Nat) -> (k: Nat) -> (acc: Nat) -> Nat
+sum-elems b p n i k acc = if k == 0 then acc
+  else sum-elems b p n (i + 1) (k - 1) (acc + u8-to-nat (elem-u8 b p n i))
+
+-- | `a + b` of `Test` element `i` of the vector at `v`.
+test-at: Bytes -> Nat -> Nat -> Result FbError I64
+test-at b v i = do
+  a <-? i16-at b (v + 4 + 4 * i)
+  c <-? i8-at b (v + 4 + 4 * i + 2)
+  Ok (wrapping-add-i64 (i16-to-i64 a) (i8-to-i64 c))
+
+tests-sum: Bytes -> Nat -> Result FbError I64
+tests-sum b v = do
+  x <-? test-at b v 0
+  y <-? test-at b v 1
+  Ok (wrapping-add-i64 x y)
+
+string-in: Bytes -> Nat -> Nat -> Result FbError String
+string-in b v i = do
+  q <-? vector-at b v i
+  string-at b q
+
+nested-name: Bytes -> Nat -> Result FbError (Option String)
+nested-name b m = do
+  t <-? get-ref b m test-id
+  name-of b t
+
+name-of: Bytes -> Option Nat -> Result FbError (Option String)
+name-of b t = case t of
+  None -> Ok None
+  Some q -> get-string b q name-id
+
+count-of: Bytes -> Nat -> Result FbError I64
+count-of b v = map-result pos-i64 (vector-len b v)
+
+root-of: Bytes -> Bool -> Result FbError Nat
+root-of b prefixed = if prefixed then size-prefixed-root b else root b
 
 -- | The Rust test's checks of one monster buffer.
 monster-checks: Bytes -> Bool -> Bool -> List (Option String)
-monster-checks b ident-required prefixed =
-  let m = if prefixed then size-prefixed-root-pos b else root-pos b in
-  let pos = field-pos b m pos-slot in
-  let inv = from-option 0 (get-ref b m inventory-slot) in
-  let test4 = from-option 0 (get-ref b m test4-slot) in
-  let strs = from-option 0 (get-ref b m testarrayofstring-slot) in
-  let t4 = \i -> wrapping-add-i64 (read-i16 b (vector-elem test4 4 i)) (read-i8 b (wrapping-add-i64 (vector-elem test4 4 i) 2)) in
+monster-checks b ident-required prefixed = case root-of b prefixed of
+  Err e -> [failed "root" e]
+  Ok m -> table-checks b m ident-required prefixed
+
+table-checks: Bytes -> Nat -> Bool -> Bool -> List (Option String)
+table-checks b m ident-required prefixed =
+  let pos = opt-at (field-at b m pos-id) in
+  let inv = opt-at (get-ref b m inventory-id) in
+  let test4 = opt-at (get-ref b m test4-id) in
+  let strs = opt-at (get-ref b m testarrayofstring-id) in
   [ expect-true "identifier MONS" (not ident-required || has-identifier b "MONS" prefixed),
-    expect-i64 "hp" (get-signed b m hp-slot 2 100) 80,
-    expect-i64 "mana" (get-signed b m mana-slot 2 150) 150,
-    expect-str "name" (get-string b m name-slot) "MyMonster",
-    expect-true "pos present" (not (eq-i64 pos 0)),
-    expect-f64 "pos.x" (f32-to-f64 (read-f32 b pos)) (f64-from-bits 4607182418800017408),
-    expect-f64 "pos.y" (f32-to-f64 (read-f32 b (wrapping-add-i64 pos 4))) (f64-from-bits 4611686018427387904),
-    expect-f64 "pos.z" (f32-to-f64 (read-f32 b (wrapping-add-i64 pos 8))) (f64-from-bits 4613937818241073152),
-    expect-f64 "pos.test1" (read-f64 b (wrapping-add-i64 pos 16)) (f64-from-bits 4613937818241073152),
-    expect-i64 "pos.test2 (Color.Green)" (read-u8 b (wrapping-add-i64 pos 24)) 2,
-    expect-i64 "pos.test3.a" (read-i16 b (wrapping-add-i64 pos 26)) 5,
-    expect-i64 "pos.test3.b" (read-i8 b (wrapping-add-i64 pos 28)) 6,
-    expect-i64 "test_type (Any.Monster)" (get-scalar b m test-type-slot 1 0) 1,
-    expect-str "test.name" (case get-ref b m test-slot of
-                              None -> None
-                              Some t -> get-string b t name-slot) "Fred",
-    expect-true "inventory present" (not (eq-i64 inv 0)),
-    expect-i64 "inventory length" (vector-len b inv) 5,
-    expect-i64 "inventory sum" (sum-u8s b inv (vector-len b inv) 0) 10,
-    expect-i64 "test4 length" (vector-len b test4) 2,
-    expect-i64 "test4 sum" (wrapping-add-i64 (t4 0) (t4 1)) 100,
-    expect-i64 "testarrayofstring length" (vector-len b strs) 2,
-    expect-str "testarrayofstring[0]" (string-at b (vector-at b strs 0)) "test1",
-    expect-str "testarrayofstring[1]" (string-at b (vector-at b strs 1)) "test2" ]
+    expect-r "hp" (map-result i16-to-i64 (get-i16 b m hp-id 100)) 80,
+    expect-r "mana" (map-result i16-to-i64 (get-i16 b m mana-id 150)) 150,
+    expect-rs "name" (get-string b m name-id) "MyMonster",
+    expect-true "pos present" (not (pos == 0)),
+    expect-rf "pos.x" (map-result f32-to-f64 (f32-at b pos)) (f64-from-bits 4607182418800017408),
+    expect-rf "pos.y" (map-result f32-to-f64 (f32-at b (pos + 4))) (f64-from-bits 4611686018427387904),
+    expect-rf "pos.z" (map-result f32-to-f64 (f32-at b (pos + 8))) (f64-from-bits 4613937818241073152),
+    expect-rf "pos.test1" (f64-at b (pos + 16)) (f64-from-bits 4613937818241073152),
+    expect-r "pos.test2 (Color.Green)" (map-result u8-to-i64 (u8-at b (pos + 24))) 2,
+    expect-r "pos.test3.a" (map-result i16-to-i64 (i16-at b (pos + 26))) 5,
+    expect-r "pos.test3.b" (map-result i8-to-i64 (i8-at b (pos + 28))) 6,
+    expect-r "test_type (Any.Monster)" (map-result u8-to-i64 (get-u8 b m test-type-id 0)) 1,
+    expect-rs "test.name" (nested-name b m) "Fred",
+    expect-true "inventory present" (not (inv == 0)),
+    expect-r "inventory length" (count-of b inv) 5,
+    expect-r "inventory sum" (sum-u8s b inv) 10,
+    expect-r "test4 length" (count-of b test4) 2,
+    expect-r "test4 sum" (tests-sum b test4) 100,
+    expect-r "testarrayofstring length" (count-of b strs) 2,
+    expect-rstr "testarrayofstring[0]" (string-in b strs 0) "test1",
+    expect-rstr "testarrayofstring[1]" (string-in b strs 1) "test2" ]
 
 -- | `Test { a, b }`: an i16, an i8, one byte of padding; alignment 2.
 test-struct: I64 -> I64 -> Bytes

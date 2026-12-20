@@ -137,17 +137,55 @@ in-buf b o s pos size what = do
 scalar-name: I64 -> String
 scalar-name n = if eq-i64 n 1 then "u8" else if eq-i64 n 2 then "u16" else if eq-i64 n 4 then "u32" else "u64"
 
+-- | The verifier's reads, at positions it has already checked with `in-buf`
+-- or `range-in`; each is still checked, so a position it missed is an error.
+at-pos: I64 -> Result FbError Nat
+at-pos pos = case checked-nat-from-i64 pos of
+  Some n -> Ok n
+  None -> Err (RangeOutOfBounds pos pos)
+
+v-u8: Bytes -> I64 -> Result FbError I64
+v-u8 b pos = do
+  p <-? at-pos pos
+  v <-? u8-at b p
+  Ok (u8-to-i64 v)
+
+v-u16: Bytes -> I64 -> Result FbError I64
+v-u16 b pos = do
+  p <-? at-pos pos
+  v <-? u16-at b p
+  Ok (u16-to-i64 v)
+
+v-u32: Bytes -> I64 -> Result FbError I64
+v-u32 b pos = do
+  p <-? at-pos pos
+  v <-? u32-at b p
+  Ok (u32-to-i64 v)
+
+v-i32: Bytes -> I64 -> Result FbError I64
+v-i32 b pos = do
+  p <-? at-pos pos
+  v <-? i32-at b p
+  Ok (i32-to-i64 v)
+
+-- | Whether the byte at `pos` is in the buffer and zero.
+zero-at: Bytes -> I64 -> Bool
+zero-at b pos = case v-u8 b pos of
+  Ok v -> eq-i64 v 0
+  Err _ -> False
+
 -- | The position the unsigned offset at `pos` refers to.
 uoffset: Bytes -> Options -> VState -> I64 -> Result FbError Found
 uoffset b o s pos = do
   s1 <-? in-buf b o s pos 4 "u32"
-  found s1 (wrapping-add-i64 pos (read-u32 b pos))
+  off <-? v-u32 b pos
+  found s1 (wrapping-add-i64 pos off)
 
 -- | The vtable the table at `pos` names, inside the buffer.
 deref-soffset: Bytes -> Options -> VState -> I64 -> Result FbError Found
 deref-soffset b o s pos = do
   s1 <-? in-buf b o s pos 4 "i32"
-  let off = read-i32 b pos
+  off <-? v-i32 b pos
   let x = wrapping-sub-i64 pos off
   if x < 0 || bytes-len-i64 b <= x then Err (SignedOffsetOutOfBounds off pos) else found s1 x
 
@@ -156,7 +194,7 @@ deref-soffset b o s pos = do
 vector-range: Bytes -> Options -> VState -> I64 -> I64 -> I64 -> String -> Result FbError Span
 vector-range b o s pos size al what = do
   s1 <-? in-buf b o s pos 4 "u32"
-  let n = read-u32 b pos
+  n <-? v-u32 b pos
   let start = wrapping-add-i64 pos 4
   _ <-? aligned start al what
   s2 <-? range-in b o s1 start (wrapping-mul-i64 n size)
@@ -167,12 +205,10 @@ vector-range b o s pos size al what = do
 check-string: Bytes -> Options -> VState -> I64 -> Result FbError VState
 check-string b o s pos = do
   sp <-? vector-range b o s pos 1 1 "u8"
+  p <-? at-pos pos
+  _ <-? string-at b p
   let end = wrapping-add-i64 sp.sstart sp.slen
-  let copy = bytes-new (nat-of sp.slen)
-  let _ = copy-bytes copy 0 b sp.sstart sp.slen
-  let terminated = end < bytes-len-i64 b && eq-i64 (read-u8 b end) 0
-  if is-none (string-from-bytes copy) then Err (Utf8Error sp.sstart)
-    else if not o.onoterm && not terminated then Err (MissingNullTerminator sp.sstart)
+  if not o.onoterm && not (zero-at b end) then Err (MissingNullTerminator sp.sstart)
     else Ok sp.sstate
 
 -- | Where field `slot` of the table at `tpos` is, 0 when it is absent.
@@ -180,7 +216,7 @@ deref-field: Bytes -> Options -> VState -> I64 -> I64 -> I64 -> I64 -> Result Fb
 deref-field b o s tpos vt vlen slot =
   if slot < vlen then do
       s1 <-? in-buf b o s (wrapping-add-i64 vt slot) 2 "u16"
-      let off = read-u16 b (wrapping-add-i64 vt slot)
+      off <-? v-u16 b (wrapping-add-i64 vt slot)
       found s1 (if eq-i64 off 0 then 0 else wrapping-add-i64 tpos off)
     else found s 0
 
@@ -193,7 +229,7 @@ visit-table b o sc s tidx pos = do
   r <-? deref-soffset b o s pos
   let vt = r.fat
   s2 <-? in-buf b o r.fstate vt 2 "u16"
-  let vlen = read-u16 b vt
+  vlen <-? v-u16 b vt
   _ <-? aligned (wrapping-add-i64 vt vlen) 2 "u16"
   s3 <-? range-in b o s2 vt vlen
   let tables = wrapping-add-i64 s3.vtables 1
@@ -235,7 +271,8 @@ union-step b o s tpos vt vlen f alts more = do
 union-value: Bytes -> Options -> VState -> I64 -> I64 -> List (I64, Nat) -> Job -> Result FbError Step
 union-value b o s kpos vpos alts rest = do
   s1 <-? in-buf b o s kpos 1 "u8"
-  case lookup (read-u8 b kpos) alts of
+  k <-? v-u8 b kpos
+  case lookup k alts of
     None -> step-of [rest] s1
     Some t -> step-of [Value vpos (FTable t), rest] s1
 
