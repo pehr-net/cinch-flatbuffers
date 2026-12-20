@@ -1,0 +1,166 @@
+-- | Reading a FlatBuffer: scalars at a position, a table's fields through its
+-- vtable, strings, vectors, the root. Port of the Rust runtime's reading half
+-- (google/flatbuffers v26.12.11, rust/flatbuffers/src/{table,vtable,vector,
+-- primitives}.rs, Apache-2.0), without its generated accessors: a field is
+-- named by its vtable slot (`field-slot id` in flatbuffers/build) and read
+-- with the type the caller states.
+--
+-- A position is an absolute byte index into the buffer. These functions do
+-- not verify: a read outside the buffer gives 0 rather than failing, so an
+-- unverified buffer reads as garbage, never as a crash. Verify a buffer from
+-- an untrusted source first (flatbuffers/verify).
+
+import data/bool
+import data/bytes
+import data/core
+import data/float
+import data/machine
+import data/option
+import data/string
+import flatbuffers/build
+
+export read-u8, read-i8, read-u16, read-i16, read-u32, read-i32, read-u64, read-i64, read-f32, read-f64, read-bool
+export root-pos, size-prefixed-root-pos, has-identifier
+export field-pos, get-scalar, get-signed, get-bool, get-f32, get-f64
+export get-ref, string-at, get-string, vector-len, vector-elem, vector-at
+
+-- Scalars ---------------------------------------------------------------------
+
+read-u8: Bytes -> I64 -> I64
+read-u8 b p = load-scalar b p 1
+
+read-u16: Bytes -> I64 -> I64
+read-u16 b p = load-scalar b p 2
+
+read-u32: Bytes -> I64 -> I64
+read-u32 b p = load-scalar b p 4
+
+-- | The 8 bytes at `p` as an `I64`: a `u64` above the `i64` range reads
+-- negative, its bits unchanged.
+read-u64: Bytes -> I64 -> I64
+read-u64 b p = load-scalar b p 8
+
+read-i64: Bytes -> I64 -> I64
+read-i64 b p = load-scalar b p 8
+
+-- | `v`, `bits` wide, sign-extended.
+sign-extend: I64 -> I64 -> I64
+sign-extend bits v =
+  let shift = wrapping-i64-to-u32 (wrapping-sub-i64 64 bits) in
+  wrapping-shr-i64 (wrapping-shl-i64 v shift) shift
+
+read-i8: Bytes -> I64 -> I64
+read-i8 b p = sign-extend 8 (read-u8 b p)
+
+read-i16: Bytes -> I64 -> I64
+read-i16 b p = sign-extend 16 (read-u16 b p)
+
+read-i32: Bytes -> I64 -> I64
+read-i32 b p = sign-extend 32 (read-u32 b p)
+
+read-f32: Bytes -> I64 -> F32
+read-f32 b p = f32-from-bits (wrapping-i64-to-u32 (read-u32 b p))
+
+read-f64: Bytes -> I64 -> F64
+read-f64 b p = f64-from-bits (wrapping-i64-to-u64 (read-u64 b p))
+
+read-bool: Bytes -> I64 -> Bool
+read-bool b p = not (eq-i64 (read-u8 b p) 0)
+
+-- The root -------------------------------------------------------------------
+
+-- | The root table's position.
+root-pos: Bytes -> I64
+root-pos b = read-u32 b 0
+
+-- | The root table's position in a buffer with its size in front.
+size-prefixed-root-pos: Bytes -> I64
+size-prefixed-root-pos b = wrapping-add-i64 4 (read-u32 b 4)
+
+-- | Whether the buffer carries the 4-character file identifier `ident`.
+has-identifier: Bytes -> String -> Bool -> Bool
+has-identifier b ident prefixed =
+  let at = if prefixed then 8 else 4 in
+  let want = string-to-bytes ident in
+  eq-i64 (bytes-len-i64 want) 4 && same-at b at want 0
+
+#[decreases(4 - i)]
+same-at: Bytes -> I64 -> Bytes -> I64 -> Bool
+same-at b at want i =
+  if i < 4 then eq-i64 (read-u8 b (wrapping-add-i64 at i)) (load-scalar want i 1) && same-at b at want (wrapping-add-i64 i 1)
+    else True
+
+-- Tables ---------------------------------------------------------------------
+
+-- | The position of the field at vtable slot `slot` of the table at `table`,
+-- or 0 when the field is absent (its vtable is shorter, or the entry is 0).
+field-pos: Bytes -> I64 -> I64 -> I64
+field-pos b table slot =
+  let vt = wrapping-sub-i64 table (read-i32 b table) in
+  let vlen = read-u16 b vt in
+  if wrapping-add-i64 slot 2 <= vlen then
+      let off = read-u16 b (wrapping-add-i64 vt slot) in
+      if eq-i64 off 0 then 0 else wrapping-add-i64 table off
+    else 0
+
+-- | An unsigned scalar field `size` bytes wide, or `default` when absent.
+get-scalar: Bytes -> I64 -> I64 -> I64 -> I64 -> I64
+get-scalar b table slot size default =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then default else load-scalar b p size
+
+-- | A signed scalar field, sign-extended from `size` bytes.
+get-signed: Bytes -> I64 -> I64 -> I64 -> I64 -> I64
+get-signed b table slot size default =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then default
+    else if eq-i64 size 8 then read-i64 b p
+    else sign-extend (wrapping-mul-i64 size 8) (load-scalar b p size)
+
+get-bool: Bytes -> I64 -> I64 -> Bool -> Bool
+get-bool b table slot default =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then default else read-bool b p
+
+get-f32: Bytes -> I64 -> I64 -> F32 -> F32
+get-f32 b table slot default =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then default else read-f32 b p
+
+get-f64: Bytes -> I64 -> I64 -> F64 -> F64
+get-f64 b table slot default =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then default else read-f64 b p
+
+-- | The position an offset field refers to: a table, a string or a vector.
+get-ref: Bytes -> I64 -> I64 -> Option I64
+get-ref b table slot =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then None else Some (wrapping-add-i64 p (read-u32 b p))
+
+-- Strings and vectors ---------------------------------------------------------
+
+-- | The string whose length is at `p`, when its bytes are valid UTF-8.
+string-at: Bytes -> I64 -> Option String
+string-at b p =
+  let n = read-u32 b p in
+  let out = bytes-new (nat-of n) in
+  let _ = copy-bytes out 0 b (wrapping-add-i64 p 4) n in
+  string-from-bytes out
+
+get-string: Bytes -> I64 -> I64 -> Option String
+get-string b table slot = case get-ref b table slot of
+  None -> None
+  Some p -> string-at b p
+
+-- | The element count of the vector at `p`.
+vector-len: Bytes -> I64 -> I64
+vector-len b p = read-u32 b p
+
+-- | The position of element `i` of the vector at `p`, elements `size` bytes.
+vector-elem: I64 -> I64 -> I64 -> I64
+vector-elem p size i = wrapping-add-i64 (wrapping-add-i64 p 4) (wrapping-mul-i64 size i)
+
+-- | The position element `i` of a vector of offsets refers to.
+vector-at: Bytes -> I64 -> I64 -> I64
+vector-at b p i = let e = vector-elem p 4 i in wrapping-add-i64 e (read-u32 b e)

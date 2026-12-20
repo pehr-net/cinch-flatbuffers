@@ -1,0 +1,158 @@
+-- | Reading the example monster: a port of the Rust integration tests'
+-- `serialized_example_is_accessible_and_correct` and
+-- `create_serialized_example_with_library_code` (google/flatbuffers
+-- v26.12.11, tests/rust_usage_test/tests/integration_test.rs, Apache-2.0),
+-- run on the buffers the C++ and Python builders wrote (gold/) and on the one
+-- our builder writes. Field slots are those of gold/monster_test.fbs.
+
+import data/bytes
+import data/core
+import data/float
+import data/list
+import data/option
+import data/result
+import data/string
+import flatbuffers/build
+import flatbuffers/error
+import flatbuffers/read
+import tests/check
+
+export read-tests
+
+-- Monster's fields, by id in monster_test.fbs.
+pos-slot: I64
+pos-slot = field-slot 0
+
+mana-slot: I64
+mana-slot = field-slot 1
+
+hp-slot: I64
+hp-slot = field-slot 2
+
+name-slot: I64
+name-slot = field-slot 3
+
+inventory-slot: I64
+inventory-slot = field-slot 5
+
+test-type-slot: I64
+test-type-slot = field-slot 7
+
+test-slot: I64
+test-slot = field-slot 8
+
+test4-slot: I64
+test4-slot = field-slot 9
+
+testarrayofstring-slot: I64
+testarrayofstring-slot = field-slot 10
+
+read-tests: Bytes -> Bytes -> List Outcome
+read-tests cpp python = [
+  outcome "gold_cpp_example_data_is_accessible_and_correct" (monster-checks cpp True False),
+  outcome "gold_python_wire_data_is_accessible_and_correct" (monster-checks python True False),
+  outcome "library_code_creates_example_data_that_is_accessible" (built-checks False),
+  outcome "library_code_creates_size_prefixed_example_data_that_is_accessible" (built-checks True) ]
+
+built-checks: Bool -> List (Option String)
+built-checks prefixed = case finished-data (example-monster prefixed) of
+  Err e -> [Some (string-concat "finished: " (error-text e))]
+  Ok buf -> monster-checks buf True prefixed
+
+expect-str: String -> Option String -> String -> Option String
+expect-str what got want = case got of
+  None -> Some (string-concat what ": absent or not UTF-8")
+  Some s -> if s == want then None else Some (string-concat what (string-concat ": got " s))
+
+expect-f64: String -> F64 -> F64 -> Option String
+expect-f64 what got want = expect-true what (feq-f64 got want)
+
+sum-u8s: Bytes -> I64 -> I64 -> I64 -> I64
+sum-u8s b p n acc = sum-u8s-from b p 0 n acc
+
+#[decreases(n - i)]
+sum-u8s-from: Bytes -> I64 -> I64 -> I64 -> I64 -> I64
+sum-u8s-from b p i n acc =
+  if i < n then sum-u8s-from b p (wrapping-add-i64 i 1) n (wrapping-add-i64 acc (read-u8 b (vector-elem p 1 i))) else acc
+
+-- | The Rust test's checks of one monster buffer.
+monster-checks: Bytes -> Bool -> Bool -> List (Option String)
+monster-checks b ident-required prefixed =
+  let m = if prefixed then size-prefixed-root-pos b else root-pos b in
+  let pos = field-pos b m pos-slot in
+  let inv = from-option 0 (get-ref b m inventory-slot) in
+  let test4 = from-option 0 (get-ref b m test4-slot) in
+  let strs = from-option 0 (get-ref b m testarrayofstring-slot) in
+  let t4 = \i -> wrapping-add-i64 (read-i16 b (vector-elem test4 4 i)) (read-i8 b (wrapping-add-i64 (vector-elem test4 4 i) 2)) in
+  [ expect-true "identifier MONS" (not ident-required || has-identifier b "MONS" prefixed),
+    expect-i64 "hp" (get-signed b m hp-slot 2 100) 80,
+    expect-i64 "mana" (get-signed b m mana-slot 2 150) 150,
+    expect-str "name" (get-string b m name-slot) "MyMonster",
+    expect-true "pos present" (not (eq-i64 pos 0)),
+    expect-f64 "pos.x" (f32-to-f64 (read-f32 b pos)) (f64-from-bits 4607182418800017408),
+    expect-f64 "pos.y" (f32-to-f64 (read-f32 b (wrapping-add-i64 pos 4))) (f64-from-bits 4611686018427387904),
+    expect-f64 "pos.z" (f32-to-f64 (read-f32 b (wrapping-add-i64 pos 8))) (f64-from-bits 4613937818241073152),
+    expect-f64 "pos.test1" (read-f64 b (wrapping-add-i64 pos 16)) (f64-from-bits 4613937818241073152),
+    expect-i64 "pos.test2 (Color.Green)" (read-u8 b (wrapping-add-i64 pos 24)) 2,
+    expect-i64 "pos.test3.a" (read-i16 b (wrapping-add-i64 pos 26)) 5,
+    expect-i64 "pos.test3.b" (read-i8 b (wrapping-add-i64 pos 28)) 6,
+    expect-i64 "test_type (Any.Monster)" (get-scalar b m test-type-slot 1 0) 1,
+    expect-str "test.name" (case get-ref b m test-slot of
+                              None -> None
+                              Some t -> get-string b t name-slot) "Fred",
+    expect-true "inventory present" (not (eq-i64 inv 0)),
+    expect-i64 "inventory length" (vector-len b inv) 5,
+    expect-i64 "inventory sum" (sum-u8s b inv (vector-len b inv) 0) 10,
+    expect-i64 "test4 length" (vector-len b test4) 2,
+    expect-i64 "test4 sum" (wrapping-add-i64 (t4 0) (t4 1)) 100,
+    expect-i64 "testarrayofstring length" (vector-len b strs) 2,
+    expect-str "testarrayofstring[0]" (string-at b (vector-at b strs 0)) "test1",
+    expect-str "testarrayofstring[1]" (string-at b (vector-at b strs 1)) "test2" ]
+
+-- | `Test { a, b }`: an i16, an i8, one byte of padding; alignment 2.
+test-struct: I64 -> I64 -> Bytes
+test-struct a bv =
+  let s = bytes-new 4 in
+  let _ = store-scalar s 0 2 a in
+  let _ = store-scalar s 2 1 bv in
+  s
+
+-- | `Vec3 { 1.0, 2.0, 3.0, 3.0, Color.Green, Test { 5, 6 } }`: 32 bytes,
+-- alignment 8 (`force_align: 8`).
+vec3: Unit -> Bytes
+vec3 _ =
+  let s = bytes-new 32 in
+  let _ = store-scalar s 0 4 1065353216 in
+  let _ = store-scalar s 4 4 1073741824 in
+  let _ = store-scalar s 8 4 1077936128 in
+  let _ = store-scalar s 16 8 4613937818241073152 in
+  let _ = store-scalar s 24 1 2 in
+  let _ = store-scalar s 26 2 5 in
+  let _ = store-scalar s 28 1 6 in
+  s
+
+-- | The Rust test's `create_serialized_example_with_library_code`, call for
+-- call.
+example-monster: Bool -> Builder
+example-monster prefixed =
+  let (b1, fred) = create-string (builder-new ()) "Fred" in
+  let (b2, t1) = start-table b1 in
+  let b3 = slot-offset b2 name-slot fred in
+  let (b4, nested) = end-table b3 t1 in
+  let (b5, inv) = create-vector-scalars b4 1 [0, 1, 2, 3, 4] in
+  let (b6, test4) = create-vector-structs b5 4 2 [test-struct 10 20, test-struct 30 40] in
+  let (b7, name) = create-string b6 "MyMonster" in
+  let (b8, s1) = create-string b7 "test1" in
+  let (b9, s2) = create-string b8 "test2" in
+  let (b10, strs) = create-vector-offsets b9 [s1, s2] in
+  let (b11, t2) = start-table b10 in
+  let b12 = slot-i16 b11 hp-slot 80 100 in
+  let b13 = slot-offset b12 name-slot name in
+  let b14 = slot-struct b13 pos-slot (vec3 ()) 8 in
+  let b15 = slot-u8 b14 test-type-slot 1 0 in
+  let b16 = slot-offset b15 test-slot nested in
+  let b17 = slot-offset b16 inventory-slot inv in
+  let b18 = slot-offset b17 test4-slot test4 in
+  let b19 = slot-offset b18 testarrayofstring-slot strs in
+  let (b20, root) = end-table b19 t2 in
+  if prefixed then finish-size-prefixed b20 root (Some "MONS") else finish b20 root (Some "MONS")

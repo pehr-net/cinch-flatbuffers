@@ -9,12 +9,29 @@ import data/string
 import flatbuffers/error
 import tests/check
 import tests/layout
+import tests/read
+import data/path (path-from-string)
+import data/result
+import effect/file
 
 say: String -> [IO r] Unit
 say s = ioWrite (string-to-bytes (string-concat s "\n"))
 
-all-tests: Unit -> List Outcome
-all-tests _ = layout-tests ()
+all-tests: Bytes -> Bytes -> List Outcome
+all-tests cpp python = append-list (layout-tests ()) (read-tests cpp python)
+
+-- | The whole of the file at `path` (a gold file, under 64 KiB), or no bytes.
+slurp: String -> [IO r] Bytes
+slurp path = do
+  opened <- file-open (path-from-string path)
+  case opened of
+    Err _ -> bytes-new 0
+    Ok f -> do
+      got <- file-read f 65536
+      closed <- file-close f
+      case got of
+        Err _ -> bytes-new 0
+        Ok b -> b
 
 report: List Outcome -> I64 -> I64 -> [IO r] Int
 report os passed failed = case os of
@@ -28,4 +45,7 @@ report os passed failed = case os of
       report rest passed (wrapping-add-i64 failed 1)
 
 main: [IO r] Int
-main = report (all-tests ()) 0 0
+main = do
+  cpp <- slurp "gold/monsterdata_test.mon"
+  python <- slurp "gold/monsterdata_python_wire.mon"
+  report (all-tests cpp python) 0 0
