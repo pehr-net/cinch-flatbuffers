@@ -8,6 +8,7 @@ import data/option
 import data/string
 import flatbuffers/error
 import tests/check
+import tests/dedup
 import tests/layout
 import tests/read
 import data/path (path-from-string)
@@ -18,7 +19,7 @@ say: String -> [IO r] Unit
 say s = ioWrite (string-to-bytes (string-concat s "\n"))
 
 all-tests: Bytes -> Bytes -> List Outcome
-all-tests cpp python = append-list (layout-tests ()) (read-tests cpp python)
+all-tests cpp python = append-list (layout-tests ()) (append-list (dedup-tests ()) (read-tests cpp python))
 
 -- | The whole of the file at `path` (a gold file, under 64 KiB), or no bytes.
 slurp: String -> [IO r] Bytes

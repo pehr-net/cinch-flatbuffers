@@ -1,0 +1,58 @@
+-- | Vtable sharing: a port of `mod vtable_deduplication` in the Rust
+-- runtime's integration tests (google/flatbuffers v26.12.11,
+-- tests/rust_usage_test/tests/integration_test.rs, Apache-2.0).
+
+import data/core
+import data/list
+import data/option
+import flatbuffers/build
+import tests/check
+
+export dedup-tests
+
+dedup-tests: Unit -> List Outcome
+dedup-tests _ = [
+  one-empty-table (), two-empty-tables-are-deduplicated (),
+  two-tables-with-two-conveniently-sized-inline-elements-are-deduplicated (),
+  many-identical-tables-use-few-vtables () ]
+
+empty-table: Builder -> Builder
+empty-table b = let (b1, s) = start-table b in let (b2, _) = end-table b1 s in b2
+
+one-empty-table: Unit -> Outcome
+one-empty-table _ =
+  outcome "one_empty_table" [expect "table" (empty-table (builder-new ())) [4, 0, 4, 0, 4, 0, 0, 0]]
+
+two-empty-tables-are-deduplicated: Unit -> Outcome
+two-empty-tables-are-deduplicated _ =
+  outcome "two_empty_tables_are_deduplicated" [
+    expect "tables" (empty-table (empty-table (builder-new ()))) [252, 255, 255, 255, 4, 0, 4, 0, 4, 0, 0, 0] ]
+
+two-fields: Builder -> I64 -> I64 -> Builder
+two-fields b x y =
+  let (b1, s) = start-table b in
+  let b2 = slot-u32 (slot-u64 b1 (field-slot 0) x 0) (field-slot 1) y 0 in
+  let (b3, _) = end-table b2 s in
+  b3
+
+two-tables-with-two-conveniently-sized-inline-elements-are-deduplicated: Unit -> Outcome
+two-tables-with-two-conveniently-sized-inline-elements-are-deduplicated _ =
+  outcome "two_tables_with_two_conveniently_sized_inline_elements_are_deduplicated" [
+    expect "tables" (two-fields (two-fields (builder-new ()) 100 101) 200 201)
+      [240, 255, 255, 255, 201, 0, 0, 0, 200, 0, 0, 0, 0, 0, 0, 0,
+       8, 0, 16, 0, 8, 0, 4, 0, 8, 0, 0, 0, 101, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0] ]
+
+#[decreases(n - i)]
+small-tables: Builder -> I64 -> I64 -> Builder
+small-tables b i n =
+  if i < n then
+      let (b1, s) = start-table b in
+      let b2 = slot-u32 (slot-u8 b1 (field-slot 0) 100 0) (field-slot 1) 101 0 in
+      let (b3, _) = end-table b2 s in
+      small-tables b3 (wrapping-add-i64 i 1) n
+    else b
+
+many-identical-tables-use-few-vtables: Unit -> Outcome
+many-identical-tables-use-few-vtables _ =
+  let n = num-written-vtables (small-tables (builder-new ()) 0 1000) in
+  outcome "many_identical_tables_use_few_vtables" [expect-true "at most 10 vtables" (n <= 10)]

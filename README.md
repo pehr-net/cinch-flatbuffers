@@ -20,9 +20,12 @@ which this repository does not take. A table is read and verified through a sche
 
 | Part | State | Tests |
 | --- | --- | --- |
-| Builder: scalars, structs, strings, shared strings, vectors, tables, vtable sharing, `finish` with identifier and size prefix, `force-defaults` | Written | The Rust suite's 30 byte-layout tests (`tests/layout.cinch`), byte for byte |
-| Reader | Next | |
-| Verifier, schema as data | Next | |
+| Builder: scalars, structs, strings, shared strings, vectors, tables, vtable sharing, `finish` with identifier and size prefix, `force-defaults` | Written | The Rust suite's 30 byte-layout tests (`tests/layout.cinch`) byte for byte; its 4 vtable-sharing tests (`tests/dedup.cinch`) |
+| Reader: scalars, tables by vtable slot, strings, vectors, root, identifier | Written | The Rust suite's monster check on the C++ and Python gold buffers and on our builder's monster, plain and size-prefixed (`tests/read.cinch`) |
+| Verifier, schema as data | Next | The Rust suite's verifier tests |
+| Round-trip fuzzing with a seeded generator | Next | The Rust suite's `roundtrip_*` groups |
+
+38 tests, all passing on the VM.
 
 ## Working here
 
@@ -52,7 +55,7 @@ which this repository does not take. A table is read and verified through a sche
 
 | Path | What |
 | --- | --- |
-| `flatbuffers/` | The library: `build` (the builder), `error` (what can go wrong) |
+| `flatbuffers/` | The library: `build` (the builder), `read` (the reader), `error` (what can go wrong) |
 | `tests/` | The ported suite, one module per Rust test group, and `check` (outcomes, comparisons) |
 | `main.cinch` | Runs every test module. At the root, because the module root is the entry file's directory |
 | `gold/` | Buffers the C++ and Python builders wrote, and their schema |
