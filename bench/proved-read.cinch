@@ -1,0 +1,77 @@
+-- | A table reader whose every load is proved in bounds: positions are exact `Nat`, each
+-- load takes its bound as evidence from a `decide`, and a read past the buffer's end
+-- answers 0. Plain values, no `Result`, so nothing allocates. The proved counterpart of
+-- flatbuffers/read for `bench-proved.cinch`; the reader the library ships moves to this
+-- form once it runs as fast.
+import data/core
+import data/bytes
+import data/machine
+import data/nat
+
+export u8z, i16z, followz, fieldz
+
+u8z: Bytes -> Nat -> I64
+u8z b p = case decide (p < bytes-len b) of
+  Yes _ -> u8-to-i64 (load-u8 b p)
+  No _ -> 0
+
+#[recursion("none")]
+#[no-alloc]
+load-u8: (p < bytes-len b) => (b: Bytes) -> (p: Nat) -> U8
+load-u8 b p = bytes-get-u8 b p
+
+#[recursion("none")]
+#[no-alloc]
+load-u16: (p + 2 <= bytes-len b) => (b: Bytes) -> (p: Nat) -> U16
+load-u16 b p = join16 (bytes-get-u8 b p) (bytes-get-u8 b (p + 1))
+
+#[recursion("none")]
+#[no-alloc]
+load-u32: (p + 4 <= bytes-len b) => (b: Bytes) -> (p: Nat) -> U32
+load-u32 b p = bytes-load-le32 b p
+
+-- | A little-endian `u16` from its two bytes.
+join16: U8 -> U8 -> U16
+join16 lo hi = bit-or-u16 (wrapping-u8-to-u16 lo) (wrapping-shl-u16 (wrapping-u8-to-u16 hi) 8)
+
+u16n: Bytes -> Nat -> Nat
+u16n b p = case decide (p + 2 <= bytes-len b) of
+  Yes _ -> u16-to-nat (load-u16 b p)
+  No _ -> 0
+
+i16z: Bytes -> Nat -> I64
+i16z b p = case decide (p + 2 <= bytes-len b) of
+  Yes _ -> i16-to-i64 (wrapping-u16-to-i16 (load-u16 b p))
+  No _ -> 0
+
+u32z: Bytes -> Nat -> Nat
+u32z b p = case decide (p + 4 <= bytes-len b) of
+  Yes _ -> u32-to-nat (load-u32 b p)
+  No _ -> 0
+
+-- | The position the unsigned offset at `p` refers to.
+followz: Bytes -> Nat -> Nat
+followz b p = p + u32z b p
+
+-- | The vtable of the table at `t`: the signed offset there, subtracted.
+vtz: Bytes -> Nat -> Nat
+vtz b t = case decide (t + 4 <= bytes-len b) of
+  Yes _ -> vt-from t (i32-to-i64 (wrapping-u32-to-i32 (load-u32 b t)))
+  No _ -> 0
+
+vt-from: Nat -> I64 -> Nat
+vt-from t s = case checked-nat-from-i64 s of
+  Some n -> if n <= t then t - n else 0
+  None -> case checked-nat-from-i64 (wrapping-sub-i64 0 s) of
+    Some n -> t + n
+    None -> 0
+
+-- | Where field `id` of the table at `t` is, 0 when absent.
+fieldz: Bytes -> Nat -> Nat -> Nat
+fieldz b t id =
+  let vt = vtz b t in
+  let slot = 4 + 2 * id in
+  if slot + 2 <= u16n b vt then off-at t (u16n b (vt + slot)) else 0
+
+off-at: Nat -> Nat -> Nat
+off-at t off = if off == 0 then 0 else t + off

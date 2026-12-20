@@ -1,0 +1,41 @@
+-- | The workload of `bench-unchecked.cinch` on bench/proved-read, whose loads are proved
+-- in bounds. The two should run within noise of each other; a gap is a cost of proof,
+-- and a compiler change that widens it is not one to offer (upstream/README.md in
+-- cinch-arrow).
+import data/core
+import flatbuffers/build
+import tests/read
+import bench/proved-read
+
+#[decreases(k)]
+inv-sum: Bytes -> Nat -> Nat -> I64 -> Nat -> I64
+inv-sum b p i acc k = if k == 0 then acc else inv-sum b p (i + 1) (wrapping-add-i64 acc (u8z b (p + 4 + i))) (k - 1)
+
+getz: Bytes -> Nat -> Nat -> I64 -> I64
+getz b m id d = let p = fieldz b m id in if p == 0 then d else i16z b p
+
+refz: Bytes -> Nat -> Nat -> Nat
+refz b m id = let p = fieldz b m id in if p == 0 then 0 else followz b p
+
+work: Bytes -> Bool -> I64
+work b prefixed =
+  let m = followz b (if prefixed then 4 else 0) in
+  let hp = getz b m 2 100 in
+  let mana = getz b m 1 150 in
+  let pos = fieldz b m 0 in
+  let a = i16z b (pos + 26) in
+  let inv = refz b m 5 in
+  let t4 = refz b m 9 in
+  let t = wrapping-add-i64 (i16z b (t4 + 4)) (i16z b (t4 + 8)) in
+  wrapping-add-i64 (wrapping-add-i64 hp mana) (wrapping-add-i64 (wrapping-add-i64 a t) (inv-sum b inv 0 0 5))
+
+#[decreases(k)]
+spin: Bytes -> Bytes -> Bool -> Nat -> I64 -> I64
+spin x y px k acc = if k == 0 then acc else spin y x (not px) (k - 1) (wrapping-add-i64 acc (work x px))
+
+main: Int
+main = case finished-data (example-monster False) of
+  Err _ -> 2
+  Ok x -> case finished-data (example-monster True) of
+    Err _ -> 3
+    Ok y -> if eq-i64 (spin x y False 2000000 0) 570000000 then 0 else 1

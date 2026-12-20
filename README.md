@@ -46,6 +46,24 @@ a union with its table alternatives. `tests/verify.cinch` writes Monster's schem
   runner -- check main.cinch  # any cinch command, in the shipped tree
   ```
 
+- **A proof must not cost speed.** `bench-unchecked.cinch` runs a table-reading workload
+  on the shipped reader (`I64` positions, each read checks its own bound);
+  `bench-proved.cinch` runs the same workload on `bench/proved-read`, whose every load is
+  proved in bounds over `Nat` and allocates nothing. Both exit 0 only when 2M passes sum
+  as they should. The shipped reader moves to the proved form when the two run within
+  noise of each other on the compiler we use; a compiler patch is measured on both
+  (cinch-arrow's `upstream/README.md`, "Rules for a compiler patch").
+
+  ```
+  runner --bench              # both, 5 interleaved rounds, medians
+  runner --bench --patched    # with cinch-arrow's patched compiler
+  ```
+
+  2026-12-20, `--opt-level 2`: pinned compiler, unchecked 0.89 s, proved 0.90 s; patched
+  (cinch-arrow patches 0001 to 0005), unchecked 0.42 s, proved 0.55 s. The same proved
+  reader text ran in 0.37 s inside a program that also carried a `Nat`-position reader
+  (commit fa5600a's tree), so under whole-program lowering its speed depends on the rest
+  of the program; the cause is not yet found.
 - **Port, don't invent.** Each test keeps its Rust name in its outcome, so a failure here
   names the Rust test to read. Byte expectations are copied from the Rust source; when one
   fails, check the transcription against the Rust comments first (they split a 4-byte
