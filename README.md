@@ -1,0 +1,59 @@
+# cinch-flatbuffers
+
+A FlatBuffers runtime in Cinch: a builder that writes the
+bytes the reference builders write, and, to come, a reader and a verifier driven by a
+schema given as data. It ports the Rust runtime (google/flatbuffers v26.12.11,
+`rust/flatbuffers/`, Apache-2.0) and its test suite, so whether this library is right is
+answered by the same tests the Rust crate passes.
+
+Why it exists: Arrow's IPC metadata is FlatBuffers. cinch-arrow carries a reader and
+writer for Arrow's own tables only (`arrow/flatbuf.cinch` there, no verifier, no vtable
+sharing); if this library holds up, cinch-arrow can take it whole and Cinch gains a general
+FlatBuffers runtime. Until then the two stay separate, and this one is written to be
+byte-compatible with every other FlatBuffers implementation, not only with Arrow's use.
+
+No code is generated: FlatBuffers' usual path is `flatc` emitting accessors per schema,
+which this repository does not take. A table is read and verified through a schema value
+(fields, their types and offsets) the program builds or loads.
+
+## What works
+
+| Part | State | Tests |
+| --- | --- | --- |
+| Builder: scalars, structs, strings, shared strings, vectors, tables, vtable sharing, `finish` with identifier and size prefix, `force-defaults` | Written | The Rust suite's 30 byte-layout tests (`tests/layout.cinch`), byte for byte |
+| Reader | Next | |
+| Verifier, schema as data | Next | |
+
+## Working here
+
+- **Cinch runs only on the VM.** `cincha.test`, which the maintainers' tooling builds and
+  owns, contains Cinch, its compiler and anything they do. This repository never installs,
+  builds or runs Cinch on the workstation; the maintainers' runner ships the files the runner's configuration
+  names to the VM over ssh and runs `cinch` there in the sandbox cinch-arrow defines (no
+  network, writes only its build and work directories).
+
+  ```
+  runner                      # the test suite, exit 0 when every test passed
+  runner --opt-level 2        # the same, optimised
+  runner -- check main.cinch  # any cinch command, in the shipped tree
+  ```
+
+- **Port, don't invent.** Each test keeps its Rust name in its outcome, so a failure here
+  names the Rust test to read. Byte expectations are copied from the Rust source; when one
+  fails, check the transcription against the Rust comments first (they split a 4-byte
+  offset into "offset" and "padding" pairs).
+- **Friction goes to cinch-arrow's log.** Anything about Cinch itself that slowed this
+  work (a rule learnt by compiling, a doc that misled) is recorded in cinch-arrow's
+  README "Friction log", which collects feedback for Cinch's onboarding in one place.
+- **Licence.** None chosen yet for this repository's own code; the gold files and the
+  ported test expectations are Apache-2.0 ([gold/README.md](gold/README.md)).
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `flatbuffers/` | The library: `build` (the builder), `error` (what can go wrong) |
+| `tests/` | The ported suite, one module per Rust test group, and `check` (outcomes, comparisons) |
+| `main.cinch` | Runs every test module. At the root, because the module root is the entry file's directory |
+| `gold/` | Buffers the C++ and Python builders wrote, and their schema |
+| `scratch/` | A run's leavings, ignored by git |

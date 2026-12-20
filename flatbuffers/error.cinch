@@ -1,0 +1,44 @@
+-- | What can go wrong reading, verifying or building a FlatBuffer. The
+-- variants follow the Rust runtime's `InvalidFlatbuffer`
+-- (rust/flatbuffers/src/verifier.rs), so a report from either names the same
+-- fault; `Misuse` and `TooLarge` are the builder's, which the Rust builder
+-- reports by panicking.
+
+import data/core
+import data/string
+
+export FbError (..), error-text, i64-text
+
+-- | `x` in decimal.
+i64-text: I64 -> String
+i64-text x = int-to-string (int-from-i64 x)
+
+data FbError
+  | RangeOutOfBounds I64 I64
+  | Unaligned I64 String
+  | SignedOffsetOutOfBounds I64 I64
+  | MissingRequiredField String
+  | InconsistentUnion String
+  | Utf8Error I64
+  | MissingNullTerminator I64
+  | TooManyTables
+  | ApparentSizeTooLarge
+  | DepthLimitReached
+  | Misuse String
+  | TooLarge
+
+-- | One line saying what happened and where.
+error-text: FbError -> String
+error-text e = case e of
+  RangeOutOfBounds a b -> string-concat "range out of bounds: " (string-concat (i64-text a) (string-concat ".." (i64-text b)))
+  Unaligned p t -> string-concat "unaligned " (string-concat t (string-concat " at " (i64-text p)))
+  SignedOffsetOutOfBounds s p -> string-concat "signed offset " (string-concat (i64-text s) (string-concat " out of bounds at " (i64-text p)))
+  MissingRequiredField f -> string-concat "missing required field " f
+  InconsistentUnion f -> string-concat "inconsistent union " f
+  Utf8Error p -> string-concat "invalid UTF-8 in the string at " (i64-text p)
+  MissingNullTerminator p -> string-concat "missing null terminator after the string at " (i64-text p)
+  TooManyTables -> "too many tables"
+  ApparentSizeTooLarge -> "apparent size too large"
+  DepthLimitReached -> "depth limit reached"
+  Misuse m -> string-concat "builder misuse: " m
+  TooLarge -> "a buffer cannot grow beyond 2 GiB"

@@ -1,0 +1,89 @@
+-- | What every test module shares: an outcome per test, comparisons that say
+-- what differed, and bytes written from a list of integers.
+
+import data/bytes
+import data/core
+import data/list
+import data/nat
+import data/option
+import data/string
+import flatbuffers/build
+import flatbuffers/error
+
+export Outcome (..), outcome, expect, expect-bytes, expect-i64, expect-true, expect-ok
+export bytes-of, list-of-bytes, show-bytes
+
+-- | A test's name and its first failure, if it failed.
+data Outcome = { oname: String, ofail: Option String }
+
+-- | The outcome of `name`: the first failed check of `checks`.
+outcome: String -> List (Option String) -> Outcome
+outcome name checks = Outcome { oname = name, ofail = first-failure checks }
+
+first-failure: List (Option String) -> Option String
+first-failure cs = case cs of
+  Nil -> None
+  Cons c rest -> case c of
+    Some m -> Some m
+    None -> first-failure rest
+
+-- | Bytes holding each value of `xs`, low byte only.
+bytes-of: List I64 -> Bytes
+bytes-of xs =
+  let out = bytes-new (nat-of (len xs)) in
+  let _ = fill out 0 xs in
+  out
+
+fill: Bytes -> I64 -> List I64 -> Unit
+fill b i xs = case xs of
+  Nil -> ()
+  Cons x rest -> let _ = store-scalar b i 1 x in fill b (wrapping-add-i64 i 1) rest
+
+len: List I64 -> I64
+len xs = case xs of
+  Nil -> 0
+  Cons _ rest -> wrapping-add-i64 1 (len rest)
+
+-- | The bytes of `b` as a list of integers.
+list-of-bytes: Bytes -> List I64
+list-of-bytes b = bytes-from b (bytes-len b) Nil
+
+bytes-from: Bytes -> Nat -> List I64 -> List I64
+bytes-from b k acc = if k == 0 then acc else
+  let j = k - 1 in
+  if j <= 9223372036854775807 then bytes-from b j (Cons (load-scalar b (nat-to-i64 j) 1) acc) else acc
+
+-- | `b` as `[1, 2, 3]`.
+show-bytes: Bytes -> String
+show-bytes b = string-concat "[" (string-concat (join (list-of-bytes b)) "]")
+
+join: List I64 -> String
+join xs = case xs of
+  Nil -> ""
+  Cons x rest -> case rest of
+    Nil -> i64-text x
+    Cons _ _ -> string-concat (i64-text x) (string-concat ", " (join rest))
+
+-- | `None` when `got` holds exactly `want`.
+expect-bytes: String -> Bytes -> List I64 -> Option String
+expect-bytes what got want =
+  let w = bytes-of want in
+  if got == w then None
+    else Some (string-concat what (string-concat ": got " (string-concat (show-bytes got) (string-concat ", want " (show-bytes w)))))
+
+-- | `None` when the builder has written exactly `want` so far.
+expect: String -> Builder -> List I64 -> Option String
+expect what b want = expect-bytes what (unfinished-data b) want
+
+expect-i64: String -> I64 -> I64 -> Option String
+expect-i64 what got want =
+  if eq-i64 got want then None
+    else Some (string-concat what (string-concat ": got " (string-concat (i64-text got) (string-concat ", want " (i64-text want)))))
+
+expect-true: String -> Bool -> Option String
+expect-true what ok = if ok then None else Some what
+
+expect-ok: forall a. String -> Result FbError a -> Option String
+expect-ok what r = case r of
+  Ok _ -> None
+  Err e -> Some (string-concat what (string-concat ": " (error-text e)))

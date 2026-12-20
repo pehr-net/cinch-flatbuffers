@@ -1,0 +1,31 @@
+-- | The test suite: every test module's outcomes, one line per failure and a
+-- count. Exit 0 when every test passed, 1 otherwise. Run it on the VM with
+-- `runner`.
+
+import data/core
+import data/list
+import data/option
+import data/string
+import flatbuffers/error
+import tests/check
+import tests/layout
+
+say: String -> [IO r] Unit
+say s = ioWrite (string-to-bytes (string-concat s "\n"))
+
+all-tests: Unit -> List Outcome
+all-tests _ = layout-tests ()
+
+report: List Outcome -> I64 -> I64 -> [IO r] Int
+report os passed failed = case os of
+  Nil -> do
+    _ <- say (string-concat (i64-text passed) (string-concat " passed, " (string-concat (i64-text failed) " failed")))
+    if eq-i64 failed 0 then 0 else 1
+  Cons o rest -> case o.ofail of
+    None -> report rest (wrapping-add-i64 passed 1) failed
+    Some m -> do
+      _ <- say (string-concat "FAIL " (string-concat o.oname (string-concat ": " m)))
+      report rest passed (wrapping-add-i64 failed 1)
+
+main: [IO r] Int
+main = report (all-tests ()) 0 0

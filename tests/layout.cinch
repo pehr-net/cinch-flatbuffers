@@ -1,0 +1,343 @@
+-- | The builder's bytes, step by step: a port of `mod byte_layouts` in the
+-- Rust runtime's integration tests (google/flatbuffers v26.12.11,
+-- tests/rust_usage_test/tests/integration_test.rs, Apache-2.0). Each test
+-- keeps its Rust name and checks the same bytes after the same calls.
+
+import data/bytes
+import data/core
+import data/float
+import data/list
+import data/option
+import flatbuffers/build
+import tests/check
+
+export layout-tests
+
+layout-tests: Unit -> List Outcome
+layout-tests _ = [
+  layout01-basic-numbers (), layout01b-bigger-numbers (), layout02-one-byte-vector (),
+  layout03-two-byte-vector (), layout03b-eleven-byte-vector-matches-builder-size (),
+  layout04-one-uint16-vector (), layout05-two-uint16-vector (), layout06-create-string (),
+  layout06b-create-string-unicode (), layout06c-create-byte-string (),
+  layout07-empty-vtable (), layout08-vtable-with-one-true-bool (),
+  layout09-vtable-with-one-default-bool (), layout09b-vtable-with-one-default-bool-force-defaults (),
+  layout10-vtable-with-one-int16 (), layout11-vtable-with-two-int16 (),
+  layout12-vtable-with-int16-and-bool (), layout12b-vtable-with-empty-vector (),
+  layout12c-vtable-with-empty-vector-of-byte-and-some-scalars (),
+  layout13-vtable-with-int16-and-vector-of-two-i16 (),
+  layout14-vtable-with-struct-of-int8-and-int16-and-int32 (),
+  layout15-vtable-with-vector-of-four-int8 (), layout16-table-with-some-elements (),
+  layout17-one-unfinished-table-and-one-finished-table (), layout18-a-bunch-of-bools (),
+  layout19-three-bools (), layout20-some-floats (), layout21-vtable-defaults (),
+  layout22-root (), layout23-varied-slots-and-root () ]
+
+fs: I64 -> I64
+fs id = field-slot id
+
+new: Unit -> Builder
+new _ = builder-new ()
+
+layout01-basic-numbers: Unit -> Outcome
+layout01-basic-numbers _ =
+  let (b1, _) = push-bool (new ()) True in
+  let (b2, _) = push-i8 b1 (-127) in
+  let (b3, _) = push-u8 b2 255 in
+  let (b4, _) = push-i16 b3 (-32222) in
+  let (b5, _) = push-u16 b4 65262 in
+  let (b6, _) = push-i32 b5 (-53687092) in
+  let (b7, _) = push-u32 b6 2557891634 in
+  outcome "layout_01_basic_numbers" [
+    expect "bool" b1 [1],
+    expect "i8" b2 [129, 1],
+    expect "u8" b3 [255, 129, 1],
+    expect "i16, first pad" b4 [34, 130, 0, 255, 129, 1],
+    expect "u16, no pad" b5 [238, 254, 34, 130, 0, 255, 129, 1],
+    expect "i32" b6 [204, 204, 204, 252, 238, 254, 34, 130, 0, 255, 129, 1],
+    expect "u32" b7 [50, 84, 118, 152, 204, 204, 204, 252, 238, 254, 34, 130, 0, 255, 129, 1] ]
+
+layout01b-bigger-numbers: Unit -> Outcome
+layout01b-bigger-numbers _ =
+  let (b1, _) = push-u64 (new ()) 1234605616436508552 in
+  outcome "layout_01b_bigger_numbers" [expect "u64" b1 [136, 119, 102, 85, 68, 51, 34, 17]]
+
+layout02-one-byte-vector: Unit -> Outcome
+layout02-one-byte-vector _ =
+  let b0 = new () in
+  let b1 = start-vector b0 1 1 1 in
+  let (b2, _) = push-u8 b1 1 in
+  let (b3, _) = end-vector b2 1 in
+  outcome "layout_02_1xbyte_vector" [
+    expect "empty" b0 [],
+    expect "aligned to 4 bytes" b1 [0, 0, 0],
+    expect "element" b2 [1, 0, 0, 0],
+    expect "length" b3 [1, 0, 0, 0, 1, 0, 0, 0] ]
+
+layout03-two-byte-vector: Unit -> Outcome
+layout03-two-byte-vector _ =
+  let b1 = start-vector (new ()) 2 1 1 in
+  let (b2, _) = push-u8 b1 1 in
+  let (b3, _) = push-u8 b2 2 in
+  let (b4, _) = end-vector b3 2 in
+  outcome "layout_03_2xbyte_vector" [
+    expect "aligned" b1 [0, 0],
+    expect "first" b2 [1, 0, 0],
+    expect "second" b3 [2, 1, 0, 0],
+    expect "length" b4 [2, 0, 0, 0, 2, 1, 0, 0] ]
+
+#[decreases(end - i)]
+push-bytes-checked: Builder -> I64 -> I64 -> List I64 -> List (Option String) -> (Builder, List (Option String))
+push-bytes-checked b i end gold acc =
+  if i < end then
+      let (b1, _) = push-u8 b i in
+      let gold1 = Cons i gold in
+      push-bytes-checked b1 (wrapping-add-i64 i 1) end gold1 (Cons (expect "push" b1 gold1) acc)
+    else (b, acc)
+
+layout03b-eleven-byte-vector-matches-builder-size: Unit -> Outcome
+layout03b-eleven-byte-vector-matches-builder-size _ =
+  let b0 = start-vector (builder-with-capacity 12) 8 1 1 in
+  let (b1, checks) = push-bytes-checked b0 1 9 Nil Nil in
+  let (b2, _) = end-vector b1 8 in
+  outcome "layout_03b_11xbyte_vector_matches_builder_size"
+    (Cons (expect "start" b0 []) (Cons (expect "end" b2 [8, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1]) checks))
+
+layout04-one-uint16-vector: Unit -> Outcome
+layout04-one-uint16-vector _ =
+  let b1 = start-vector (new ()) 1 2 2 in
+  let (b2, _) = push-u16 b1 1 in
+  let (b3, _) = end-vector b2 1 in
+  outcome "layout_04_1xuint16_vector" [
+    expect "aligned" b1 [0, 0],
+    expect "element" b2 [1, 0, 0, 0],
+    expect "length" b3 [1, 0, 0, 0, 1, 0, 0, 0] ]
+
+layout05-two-uint16-vector: Unit -> Outcome
+layout05-two-uint16-vector _ =
+  let b1 = start-vector (new ()) 2 2 2 in
+  let (b2, _) = push-u16 b1 43981 in
+  let (b3, _) = push-u16 b2 56506 in
+  let (b4, _) = end-vector b3 2 in
+  outcome "layout_05_2xuint16_vector" [
+    expect "aligned" b1 [],
+    expect "first" b2 [205, 171],
+    expect "second" b3 [186, 220, 205, 171],
+    expect "length" b4 [2, 0, 0, 0, 186, 220, 205, 171] ]
+
+layout06-create-string: Unit -> Outcome
+layout06-create-string _ =
+  let (b1, off0) = create-string (new ()) "foo" in
+  let (b2, off1) = create-string b1 "moop" in
+  outcome "layout_06_create_string" [
+    expect-i64 "foo offset" off0 8,
+    expect "foo" b1 [3, 0, 0, 0, 102, 111, 111, 0],
+    expect-i64 "moop offset" off1 20,
+    expect "moop" b2 [4, 0, 0, 0, 109, 111, 111, 112, 0, 0, 0, 0, 3, 0, 0, 0, 102, 111, 111, 0] ]
+
+layout06b-create-string-unicode: Unit -> Outcome
+layout06b-create-string-unicode _ =
+  let (b1, off0) = create-string (new ()) "\u{65e5}\u{672c}\u{8a9e}" in
+  outcome "layout_06b_create_string_unicode" [
+    expect-i64 "offset" off0 16,
+    expect "bytes" b1 [9, 0, 0, 0, 230, 151, 165, 230, 156, 172, 232, 170, 158, 0, 0, 0] ]
+
+layout06c-create-byte-string: Unit -> Outcome
+layout06c-create-byte-string _ =
+  let (b1, off0) = create-byte-string (new ()) (bytes-of [102, 111, 111]) in
+  let (b2, off1) = create-byte-string b1 (bytes-of [109, 111, 111, 112]) in
+  outcome "layout_06c_create_byte_string" [
+    expect-i64 "foo offset" off0 8,
+    expect "foo" b1 [3, 0, 0, 0, 102, 111, 111, 0],
+    expect-i64 "moop offset" off1 20,
+    expect "moop" b2 [4, 0, 0, 0, 109, 111, 111, 112, 0, 0, 0, 0, 3, 0, 0, 0, 102, 111, 111, 0] ]
+
+layout07-empty-vtable: Unit -> Outcome
+layout07-empty-vtable _ =
+  let (b1, off0) = start-table (new ()) in
+  let (b2, _) = end-table b1 off0 in
+  outcome "layout_07_empty_vtable" [
+    expect "started" b1 [],
+    expect "ended" b2 [4, 0, 4, 0, 4, 0, 0, 0] ]
+
+layout08-vtable-with-one-true-bool: Unit -> Outcome
+layout08-vtable-with-one-true-bool _ =
+  let (b1, off0) = start-table (new ()) in
+  let b2 = slot-bool b1 (fs 0) True False in
+  let (b3, off1) = end-table b2 off0 in
+  outcome "layout_08_vtable_with_one_true_bool" [
+    expect-i64 "start" off0 0,
+    expect "slot" b2 [1],
+    expect-i64 "end" off1 8,
+    expect "table" b3 [6, 0, 8, 0, 7, 0, 6, 0, 0, 0, 0, 0, 0, 1] ]
+
+layout09-vtable-with-one-default-bool: Unit -> Outcome
+layout09-vtable-with-one-default-bool _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-bool b1 (fs 0) False False in
+  let (b3, _) = end-table b2 off in
+  outcome "layout_09_vtable_with_one_default_bool" [expect "table" b3 [4, 0, 4, 0, 4, 0, 0, 0]]
+
+layout09b-vtable-with-one-default-bool-force-defaults: Unit -> Outcome
+layout09b-vtable-with-one-default-bool-force-defaults _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-bool (force-defaults b1 True) (fs 0) False False in
+  let (b3, _) = end-table b2 off in
+  outcome "layout_09b_vtable_with_one_default_bool_force_defaults" [
+    expect "table" b3 [6, 0, 8, 0, 7, 0, 6, 0, 0, 0, 0, 0, 0, 0] ]
+
+layout10-vtable-with-one-int16: Unit -> Outcome
+layout10-vtable-with-one-int16 _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-i16 b1 (fs 0) 30874 0 in
+  let (b3, _) = end-table b2 off in
+  outcome "layout_10_vtable_with_one_int16" [expect "table" b3 [6, 0, 8, 0, 6, 0, 6, 0, 0, 0, 0, 0, 154, 120]]
+
+layout11-vtable-with-two-int16: Unit -> Outcome
+layout11-vtable-with-two-int16 _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-i16 b1 (fs 0) 13398 0 in
+  let b3 = slot-i16 b2 (fs 1) 30874 0 in
+  let (b4, _) = end-table b3 off in
+  outcome "layout_11_vtable_with_two_int16" [
+    expect "table" b4 [8, 0, 8, 0, 6, 0, 4, 0, 8, 0, 0, 0, 154, 120, 86, 52] ]
+
+layout12-vtable-with-int16-and-bool: Unit -> Outcome
+layout12-vtable-with-int16-and-bool _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-i16 b1 (fs 0) 13398 0 in
+  let b3 = slot-bool b2 (fs 1) True False in
+  let (b4, _) = end-table b3 off in
+  outcome "layout_12_vtable_with_int16_and_bool" [
+    expect "table" b4 [8, 0, 8, 0, 6, 0, 5, 0, 8, 0, 0, 0, 0, 1, 86, 52] ]
+
+layout12b-vtable-with-empty-vector: Unit -> Outcome
+layout12b-vtable-with-empty-vector _ =
+  let (b1, vecend) = end-vector (start-vector (new ()) 0 1 1) 0 in
+  let (b2, off) = start-table b1 in
+  let b3 = slot-offset b2 (fs 0) vecend in
+  let (b4, _) = end-table b3 off in
+  outcome "layout_12b_vtable_with_empty_vector" [
+    expect "table" b4 [6, 0, 8, 0, 4, 0, 6, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0] ]
+
+layout12c-vtable-with-empty-vector-of-byte-and-some-scalars: Unit -> Outcome
+layout12c-vtable-with-empty-vector-of-byte-and-some-scalars _ =
+  let (b1, vecend) = end-vector (start-vector (new ()) 0 1 1) 0 in
+  let (b2, off) = start-table b1 in
+  let b3 = slot-i16 b2 (fs 0) 55 0 in
+  let b4 = slot-offset b3 (fs 1) vecend in
+  let (b5, _) = end-table b4 off in
+  outcome "layout_12c_vtable_with_empty_vector_of_byte_and_some_scalars" [
+    expect "table" b5 [8, 0, 12, 0, 10, 0, 4, 0, 8, 0, 0, 0, 8, 0, 0, 0, 0, 0, 55, 0, 0, 0, 0, 0] ]
+
+layout13-vtable-with-int16-and-vector-of-two-i16: Unit -> Outcome
+layout13-vtable-with-int16-and-vector-of-two-i16 _ =
+  let b1 = start-vector (new ()) 2 2 2 in
+  let (b2, _) = push-i16 b1 4660 in
+  let (b3, _) = push-i16 b2 22136 in
+  let (b4, vecend) = end-vector b3 2 in
+  let (b5, off) = start-table b4 in
+  let b6 = slot-offset b5 (fs 1) vecend in
+  let b7 = slot-i16 b6 (fs 0) 55 0 in
+  let (b8, _) = end-table b7 off in
+  outcome "layout_13_vtable_with_1_int16_and_2_vector_of_i16" [
+    expect "table" b8 [8, 0, 12, 0, 6, 0, 8, 0, 8, 0, 0, 0, 0, 0, 55, 0, 4, 0, 0, 0, 2, 0, 0, 0, 120, 86, 52, 18] ]
+
+layout14-vtable-with-struct-of-int8-and-int16-and-int32: Unit -> Outcome
+layout14-vtable-with-struct-of-int8-and-int16-and-int32 _ =
+  let foo = bytes-of [120, 86, 52, 18, 0, 0, 52, 18, 0, 0, 0, 18, 0, 0, 0, 0] in
+  let (b1, off) = start-table (new ()) in
+  -- The Rust test's struct is `repr(C, packed)`: alignment 1.
+  let b2 = slot-struct b1 (fs 0) foo 1 in
+  let (b3, _) = end-table b2 off in
+  outcome "layout_14_vtable_with_1_struct_of_int8_and_int16_and_int32" [
+    expect "table" b3 [6, 0, 20, 0, 4, 0, 6, 0, 0, 0, 120, 86, 52, 18, 0, 0, 52, 18, 0, 0, 0, 18, 0, 0, 0, 0] ]
+
+layout15-vtable-with-vector-of-four-int8: Unit -> Outcome
+layout15-vtable-with-vector-of-four-int8 _ =
+  let b1 = start-vector (new ()) 4 1 1 in
+  let (b2, _) = push-i8 b1 33 in
+  let (b3, _) = push-i8 b2 44 in
+  let (b4, _) = push-i8 b3 55 in
+  let (b5, _) = push-i8 b4 66 in
+  let (b6, vecend) = end-vector b5 4 in
+  let (b7, off) = start-table b6 in
+  let b8 = slot-offset b7 (fs 0) vecend in
+  let (b9, _) = end-table b8 off in
+  outcome "layout_15_vtable_with_1_vector_of_4_int8" [
+    expect "table" b9 [6, 0, 8, 0, 4, 0, 6, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 66, 55, 44, 33] ]
+
+layout16-table-with-some-elements: Unit -> Outcome
+layout16-table-with-some-elements _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-i8 b1 (fs 0) 33 0 in
+  let b3 = slot-i16 b2 (fs 1) 66 0 in
+  let (b4, off2) = end-table b3 off in
+  let b5 = finish-minimal b4 off2 in
+  outcome "layout_16_table_with_some_elements" [
+    expect "buffer" b5 [12, 0, 0, 0, 8, 0, 8, 0, 7, 0, 4, 0, 8, 0, 0, 0, 66, 0, 0, 33] ]
+
+layout17-one-unfinished-table-and-one-finished-table: Unit -> Outcome
+layout17-one-unfinished-table-and-one-finished-table _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-i8 (slot-i8 b1 (fs 0) 33 0) (fs 1) 44 0 in
+  let (b3, _) = end-table b2 off in
+  let (b4, offb) = start-table b3 in
+  let b5 = slot-i8 (slot-i8 (slot-i8 b4 (fs 0) 55 0) (fs 1) 66 0) (fs 2) 77 0 in
+  let (b6, off2) = end-table b5 offb in
+  let b7 = finish-minimal b6 off2 in
+  outcome "layout_17_one_unfinished_table_and_one_finished_table" [
+    expect "buffer" b7 [16, 0, 0, 0, 0, 0, 10, 0, 8, 0, 7, 0, 6, 0, 5, 0, 10, 0, 0, 0, 0, 77, 66, 55,
+                        8, 0, 8, 0, 7, 0, 6, 0, 8, 0, 0, 0, 0, 0, 44, 33] ]
+
+#[decreases(n - i)]
+true-slots: Builder -> I64 -> I64 -> Builder
+true-slots b i n = if i < n then true-slots (slot-bool b (fs i) True False) (wrapping-add-i64 i 1) n else b
+
+layout18-a-bunch-of-bools: Unit -> Outcome
+layout18-a-bunch-of-bools _ =
+  let (b1, off) = start-table (new ()) in
+  let (b2, off2) = end-table (true-slots b1 0 8) off in
+  let b3 = finish-minimal b2 off2 in
+  outcome "layout_18_a_bunch_of_bools" [
+    expect "buffer" b3 [24, 0, 0, 0, 20, 0, 12, 0, 11, 0, 10, 0, 9, 0, 8, 0, 7, 0, 6, 0, 5, 0, 4, 0,
+                        20, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1] ]
+
+layout19-three-bools: Unit -> Outcome
+layout19-three-bools _ =
+  let (b1, off) = start-table (new ()) in
+  let (b2, off2) = end-table (true-slots b1 0 3) off in
+  let b3 = finish-minimal b2 off2 in
+  outcome "layout_19_three_bools" [
+    expect "buffer" b3 [16, 0, 0, 0, 0, 0, 10, 0, 8, 0, 7, 0, 6, 0, 5, 0, 10, 0, 0, 0, 0, 1, 1, 1] ]
+
+layout20-some-floats: Unit -> Outcome
+layout20-some-floats _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-f32 b1 (fs 0) (f32-from-bits 1065353216) (f32-from-bits 0) in
+  let (b3, _) = end-table b2 off in
+  outcome "layout_20_some_floats" [expect "table" b3 [6, 0, 8, 0, 4, 0, 6, 0, 0, 0, 0, 0, 128, 63]]
+
+layout21-vtable-defaults: Unit -> Outcome
+layout21-vtable-defaults _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-i8 (slot-i8 (slot-i8 b1 (fs 0) 1 1) (fs 1) 3 2) (fs 2) 3 3 in
+  let (b3, _) = end-table b2 off in
+  outcome "layout_21_vtable_defaults" [expect "table" b3 [8, 0, 8, 0, 0, 0, 7, 0, 8, 0, 0, 0, 0, 0, 0, 3]]
+
+layout22-root: Unit -> Outcome
+layout22-root _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-i16 (slot-i16 b1 (fs 1) 3 2) (fs 2) 3 3 in
+  let (b3, table-end) = end-table b2 off in
+  let b4 = finish-minimal b3 table-end in
+  outcome "layout_22_root" [expect "buffer" b4 [12, 0, 0, 0, 8, 0, 8, 0, 0, 0, 6, 0, 8, 0, 0, 0, 0, 0, 3, 0]]
+
+layout23-varied-slots-and-root: Unit -> Outcome
+layout23-varied-slots-and-root _ =
+  let (b1, off) = start-table (new ()) in
+  let b2 = slot-i16 b1 (fs 0) 1 0 in
+  let b3 = slot-u8 b2 (fs 1) 2 0 in
+  let b4 = slot-f32 b3 (fs 2) (f32-from-bits 1077936128) (f32-from-bits 0) in
+  let (b5, table-end) = end-table b4 off in
+  let b6 = finish-minimal b5 table-end in
+  outcome "layout_23_varied_slots_and_root" [
+    expect "buffer" b6 [16, 0, 0, 0, 0, 0, 10, 0, 12, 0, 10, 0, 9, 0, 4, 0, 10, 0, 0, 0, 0, 0, 64, 64, 0, 2, 1, 0] ]

@@ -1,0 +1,16 @@
+# Cinch build output, should a run's tree ever be copied back: interfaces, packed archives,
+# LLVM IR, executables.
+build/
+*.ll
+/main
+
+# Editor litter (vim swap files of every letter, not only .swp, and backups).
+.*.sw?
+*~
+
+# A run's leavings (scratch/README.md says what goes here).
+/scratch/*
+!/scratch/README.md
+
+# Python caches.
+__pycache__/

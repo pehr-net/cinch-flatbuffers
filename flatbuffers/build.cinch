@@ -1,0 +1,628 @@
+-- | A FlatBuffers builder that writes the bytes the reference builders write.
+--
+-- Port of the Rust runtime's `FlatBufferBuilder` (google/flatbuffers
+-- v26.12.11, rust/flatbuffers/src/builder.rs, Apache-2.0): the same order of
+-- writes, the same alignment and padding rule, vtables deduplicated against
+-- every vtable already written, so a buffer built here is byte-for-byte the
+-- one the Rust and C++ builders make from the same calls.
+--
+-- The buffer fills back to front. `bhead` is the index of the first written
+-- byte; everything from there to the end is written, and an offset (a
+-- `revloc`, the Rust builder's `WIPOffset`) is a distance from the end, so it
+-- survives the buffer growing at the front. Bytes are written in place.
+--
+-- A builder is a value threaded through every call. A call that misuses it (a
+-- table inside a table, a slot outside one) records the first error in
+-- `berr`, every later call leaves the buffer alone, and `finished-data`
+-- returns the error; the Rust builder panics instead.
+--
+-- A field is addressed by its vtable byte offset, `field-slot id` (4 + 2 *
+-- id), as the Rust builder's `slotoff` is.
+
+import data/bool
+import data/bytes
+import data/core
+import data/float
+import data/list
+import data/machine
+import data/nat
+import data/option
+import data/result
+import data/string
+import flatbuffers/error
+
+export Builder, builder-new, builder-with-capacity, field-slot
+export force-defaults, used-space, num-written-vtables
+export push-bool, push-u8, push-i8, push-u16, push-i16, push-u32, push-i32, push-u64, push-i64, push-f32, push-f64
+export push-offset, push-struct
+export slot-bool, slot-u8, slot-i8, slot-u16, slot-i16, slot-u32, slot-i32, slot-u64, slot-i64, slot-f32, slot-f64
+export slot-scalar-always, slot-offset, slot-struct
+export start-table, end-table, start-vector, end-vector
+export create-string, create-byte-string, create-shared-string
+export create-vector-scalars, create-vector-offsets, create-vector-structs
+export finish, finish-size-prefixed, finish-minimal, finished-data, unfinished-data, required
+export reset, store-scalar, load-scalar, copy-bytes, nat-of
+
+-- Byte access ---------------------------------------------------------------
+
+-- | `x` as a `Nat`; a negative `x` is 0.
+nat-of: I64 -> Nat
+nat-of x = if 0 <= x then nat-from-i64 x else 0
+
+-- | Store the low `size` bytes of `v` (1, 2, 4 or 8) at `i`, little-endian.
+-- A store that would fall outside `b` writes nothing.
+store-scalar: Bytes -> I64 -> I64 -> I64 -> Unit
+store-scalar b i size v =
+  if eq-i64 size 8 then store-le64 b i v
+    else if eq-i64 size 4 then store-le32 b i v
+    else if eq-i64 size 2 then
+      let _ = store-u8 b i (bit-and-i64 v 255) in
+      store-u8 b (wrapping-add-i64 i 1) (bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 8)) 255)
+    else store-u8 b i (bit-and-i64 v 255)
+
+store-u8: Bytes -> I64 -> I64 -> Unit
+store-u8 b i v = if 0 <= i && i < bytes-len-i64 b then bytes-set-u8-at b i (wrapping-i64-to-u8 v) else ()
+
+store-le32: Bytes -> I64 -> I64 -> Unit
+store-le32 b j v =
+  let n = bytes-len b in
+  if 0 <= j && 4 <= n then
+      let lim-n = n - 4 in
+      let lim = nat-to-i64 lim-n in
+      if j <= lim then bytes-store-le32-at b j (wrapping-i64-to-u32 v) else ()
+    else ()
+
+store-le64: Bytes -> I64 -> I64 -> Unit
+store-le64 b j v =
+  let n = bytes-len b in
+  if 0 <= j && 8 <= n then
+      let lim-n = n - 8 in
+      let lim = nat-to-i64 lim-n in
+      if j <= lim then bytes-store-le64-at b j (wrapping-i64-to-u64 v) else ()
+    else ()
+
+load-u8: Bytes -> I64 -> I64
+load-u8 b i = if 0 <= i && i < bytes-len-i64 b then u8-to-i64 (bytes-get-u8-at b i) else 0
+
+-- | The `size`-byte little-endian unsigned value at `i` (0 outside `b`).
+load-scalar: Bytes -> I64 -> I64 -> I64
+load-scalar b i size =
+  if eq-i64 size 1 then load-u8 b i
+    else if eq-i64 size 2 then load-u16 b i
+    else if eq-i64 size 4 then load-u32 b i
+    else bit-or-i64 (load-u32 b i) (wrapping-shl-i64 (load-u32 b (wrapping-add-i64 i 4)) (wrapping-i64-to-u32 32))
+
+load-u16: Bytes -> I64 -> I64
+load-u16 b i = bit-or-i64 (load-u8 b i) (wrapping-shl-i64 (load-u8 b (wrapping-add-i64 i 1)) (wrapping-i64-to-u32 8))
+
+load-u32: Bytes -> I64 -> I64
+load-u32 b i = bit-or-i64 (load-u16 b i) (wrapping-shl-i64 (load-u16 b (wrapping-add-i64 i 2)) (wrapping-i64-to-u32 16))
+
+-- | Copy `n` bytes of `src` from `si` to `dst` at `di`; nothing when either
+-- range falls outside its buffer.
+copy-bytes: Bytes -> I64 -> Bytes -> I64 -> I64 -> Unit
+copy-bytes dst di src si n =
+  if 0 <= di && 0 <= si && 0 <= n then
+      let dn = nat-from-i64 di in
+      let sn = nat-from-i64 si in
+      let nn = nat-from-i64 n in
+      if dn + nn <= bytes-len dst && sn + nn <= bytes-len src then bytes-copy-range dst src dn sn nn else ()
+    else ()
+
+#[decreases(k)]
+fill-zero: Bytes -> I64 -> Nat -> Unit
+fill-zero b i k = if k == 0 then () else
+  let _ = store-u8 b i 0 in
+  fill-zero b (wrapping-add-i64 i 1) (k - 1)
+
+#[decreases(k)]
+same-bytes: Bytes -> I64 -> I64 -> Nat -> Bool
+same-bytes b p q k = if k == 0 then True
+  else eq-i64 (load-u8 b p) (load-u8 b q) && same-bytes b (wrapping-add-i64 p 1) (wrapping-add-i64 q 1) (k - 1)
+
+-- The builder ---------------------------------------------------------------
+
+-- | A field written into the table under construction: its vtable byte
+-- offset and the revloc of its value.
+data FieldLoc = { fslot: I64, fat: I64 }
+
+data Builder = {
+  bbuf: Bytes,
+  bhead: I64,
+  balign: I64,
+  bfields: List FieldLoc,
+  bvtables: List I64,
+  bnested: Bool,
+  bfinished: Bool,
+  bforce: Bool,
+  bstrings: List I64,
+  berr: Option FbError,
+}
+
+mk: Bytes -> I64 -> I64 -> List FieldLoc -> List I64 -> Bool -> Bool -> Bool -> List I64 -> Option FbError -> Builder
+mk buf head al fs vts nested fin force strs err = Builder {
+  bbuf = buf, bhead = head, balign = al, bfields = fs, bvtables = vts,
+  bnested = nested, bfinished = fin, bforce = force, bstrings = strs, berr = err }
+
+set-head: Builder -> I64 -> Builder
+set-head b h = mk b.bbuf h b.balign b.bfields b.bvtables b.bnested b.bfinished b.bforce b.bstrings b.berr
+
+set-align: Builder -> I64 -> Builder
+set-align b a = mk b.bbuf b.bhead a b.bfields b.bvtables b.bnested b.bfinished b.bforce b.bstrings b.berr
+
+set-fields: Builder -> List FieldLoc -> Builder
+set-fields b fs = mk b.bbuf b.bhead b.balign fs b.bvtables b.bnested b.bfinished b.bforce b.bstrings b.berr
+
+set-vtables: Builder -> List I64 -> Builder
+set-vtables b vts = mk b.bbuf b.bhead b.balign b.bfields vts b.bnested b.bfinished b.bforce b.bstrings b.berr
+
+set-nested: Builder -> Bool -> Builder
+set-nested b n = mk b.bbuf b.bhead b.balign b.bfields b.bvtables n b.bfinished b.bforce b.bstrings b.berr
+
+set-finished: Builder -> Bool -> Builder
+set-finished b f = mk b.bbuf b.bhead b.balign b.bfields b.bvtables b.bnested f b.bforce b.bstrings b.berr
+
+set-strings: Builder -> List I64 -> Builder
+set-strings b ss = mk b.bbuf b.bhead b.balign b.bfields b.bvtables b.bnested b.bfinished b.bforce ss b.berr
+
+-- | `b` with `e` recorded, unless an earlier error already is.
+fail: Builder -> FbError -> Builder
+fail b e = case b.berr of
+  Some _ -> b
+  None -> mk b.bbuf b.bhead b.balign b.bfields b.bvtables b.bnested b.bfinished b.bforce b.bstrings (Some e)
+
+failed: Builder -> Bool
+failed b = case b.berr of
+  Some _ -> True
+  None -> False
+
+-- | An empty builder.
+builder-new: Unit -> Builder
+builder-new _ = builder-with-capacity 0
+
+-- | An empty builder whose buffer starts `n` bytes long.
+builder-with-capacity: I64 -> Builder
+builder-with-capacity n =
+  let buf = bytes-new (nat-of n) in
+  mk buf (bytes-len-i64 buf) 0 Nil Nil False False False Nil None
+
+-- | The builder emptied for reuse, keeping its buffer.
+reset: Builder -> Builder
+reset b =
+  let _ = fill-zero b.bbuf b.bhead (nat-of (used-space b)) in
+  mk b.bbuf (bytes-len-i64 b.bbuf) 0 Nil Nil False False b.bforce Nil None
+
+-- | Write fields equal to their defaults as well, as the Rust builder's
+-- `force_defaults` does.
+force-defaults: Builder -> Bool -> Builder
+force-defaults b f = mk b.bbuf b.bhead b.balign b.bfields b.bvtables b.bnested b.bfinished f b.bstrings b.berr
+
+-- | The vtable byte offset of field number `id`.
+field-slot: I64 -> I64
+field-slot id = wrapping-add-i64 4 (wrapping-mul-i64 2 id)
+
+capacity: Builder -> I64
+capacity b = bytes-len-i64 b.bbuf
+
+-- | Bytes written so far.
+used-space: Builder -> I64
+used-space b = wrapping-sub-i64 (capacity b) b.bhead
+
+num-written-vtables: Builder -> I64
+num-written-vtables b = count b.bvtables
+
+count: forall a. List a -> I64
+count xs = case xs of
+  Nil -> 0
+  Cons _ rest -> wrapping-add-i64 1 (count rest)
+
+max-size: Unit -> I64
+max-size _ = 2147483648
+
+-- | `b` with at least `want` free bytes in front of its head: the buffer at
+-- least doubles, its written bytes moved to the new end.
+grow: Builder -> I64 -> Builder
+grow b want =
+  let used = used-space b in
+  let need = wrapping-add-i64 used want in
+  let doubled = wrapping-mul-i64 (capacity b) 2 in
+  let cap = if need < doubled then doubled else need in
+  let nb = bytes-new (nat-of cap) in
+  let at = wrapping-sub-i64 cap used in
+  let _ = copy-bytes nb at b.bbuf b.bhead used in
+  mk nb at b.balign b.bfields b.bvtables b.bnested b.bfinished b.bforce b.bstrings b.berr
+
+-- | `want` bytes claimed in front of the head, and the new head.
+make-space: Builder -> I64 -> (Builder, I64)
+make-space b want =
+  if failed b then (b, b.bhead)
+    else if max-size () < wrapping-add-i64 (used-space b) want then (fail b TooLarge, b.bhead)
+    else
+      let b1 = if b.bhead < want then grow b want else b in
+      let h = wrapping-sub-i64 b1.bhead want in
+      (set-head b1 h, h)
+
+-- | Padding that makes `used + len` a multiple of `alignment` (a power of
+-- two), written as zeros; `alignment` also raises the buffer's minimum
+-- alignment.
+align: Builder -> I64 -> I64 -> Builder
+align b len alignment =
+  let b1 = if b.balign < alignment then set-align b alignment else b in
+  let pad = bit-and-i64 (wrapping-sub-i64 0 (wrapping-add-i64 (used-space b1) len)) (wrapping-sub-i64 alignment 1) in
+  let (b2, h) = make-space b1 pad in
+  let _ = fill-zero b2.bbuf h (nat-of pad) in
+  b2
+
+-- Scalars -------------------------------------------------------------------
+
+-- | `v`'s low `size` bytes, aligned to `size`; the value's revloc.
+push-scalar: Builder -> I64 -> I64 -> (Builder, I64)
+push-scalar b size v =
+  let b1 = align b size size in
+  let (b2, h) = make-space b1 size in
+  let _ = if failed b2 then () else store-scalar b2.bbuf h size v in
+  (b2, used-space b2)
+
+bool-i64: Bool -> I64
+bool-i64 x = if x then 1 else 0
+
+push-bool: Builder -> Bool -> (Builder, I64)
+push-bool b x = push-scalar b 1 (bool-i64 x)
+
+push-u8: Builder -> I64 -> (Builder, I64)
+push-u8 b x = push-scalar b 1 x
+
+push-i8: Builder -> I64 -> (Builder, I64)
+push-i8 b x = push-scalar b 1 x
+
+push-u16: Builder -> I64 -> (Builder, I64)
+push-u16 b x = push-scalar b 2 x
+
+push-i16: Builder -> I64 -> (Builder, I64)
+push-i16 b x = push-scalar b 2 x
+
+push-u32: Builder -> I64 -> (Builder, I64)
+push-u32 b x = push-scalar b 4 x
+
+push-i32: Builder -> I64 -> (Builder, I64)
+push-i32 b x = push-scalar b 4 x
+
+push-u64: Builder -> I64 -> (Builder, I64)
+push-u64 b x = push-scalar b 8 x
+
+push-i64: Builder -> I64 -> (Builder, I64)
+push-i64 b x = push-scalar b 8 x
+
+f32-i64: F32 -> I64
+f32-i64 x = u32-to-i64 (f32-bits x)
+
+f64-i64: F64 -> I64
+f64-i64 x = wrapping-u64-to-i64 (f64-bits x)
+
+push-f32: Builder -> F32 -> (Builder, I64)
+push-f32 b x = push-scalar b 4 (f32-i64 x)
+
+push-f64: Builder -> F64 -> (Builder, I64)
+push-f64 b x = push-scalar b 8 (f64-i64 x)
+
+-- | An unsigned offset to the object at revloc `target`, which must already
+-- be written; the offset's own revloc.
+push-offset: Builder -> I64 -> (Builder, I64)
+push-offset b target =
+  let b1 = align b 4 4 in
+  let (b2, h) = make-space b1 4 in
+  let at = used-space b2 in
+  let _ = if failed b2 then () else store-scalar b2.bbuf h 4 (wrapping-sub-i64 at target) in
+  (b2, at)
+
+-- | A struct's bytes, already laid out, aligned to `alignment`.
+push-struct: Builder -> Bytes -> I64 -> (Builder, I64)
+push-struct b bytes alignment =
+  let n = bytes-len-i64 bytes in
+  let b1 = align b n alignment in
+  let (b2, h) = make-space b1 n in
+  let _ = if failed b2 then () else copy-bytes b2.bbuf h bytes 0 n in
+  (b2, used-space b2)
+
+-- Table slots ---------------------------------------------------------------
+
+-- | `b` with a misuse recorded unless a table is under construction.
+in-table: Builder -> String -> Builder
+in-table b what = if b.bnested then b else fail b (Misuse (string-concat what " must be called inside a table"))
+
+track: Builder -> I64 -> I64 -> Builder
+track b slot at = set-fields b (Cons (FieldLoc { fslot = slot, fat = at }) b.bfields)
+
+-- | A scalar field written whatever its value.
+slot-scalar-always: Builder -> I64 -> I64 -> I64 -> Builder
+slot-scalar-always b0 slot size v =
+  let b = in-table b0 "a slot" in
+  if failed b then b
+    else
+      let (b1, at) = push-scalar b size v in
+      track b1 slot at
+
+-- | A scalar field, left out when it equals its default unless defaults are
+-- forced.
+slot-scalar: Builder -> I64 -> I64 -> I64 -> I64 -> Builder
+slot-scalar b slot size v default =
+  if eq-i64 v default && not b.bforce then in-table b "a slot" else slot-scalar-always b slot size v
+
+slot-bool: Builder -> I64 -> Bool -> Bool -> Builder
+slot-bool b slot x d = slot-scalar b slot 1 (bool-i64 x) (bool-i64 d)
+
+slot-u8: Builder -> I64 -> I64 -> I64 -> Builder
+slot-u8 b slot x d = slot-scalar b slot 1 x d
+
+slot-i8: Builder -> I64 -> I64 -> I64 -> Builder
+slot-i8 b slot x d = slot-scalar b slot 1 x d
+
+slot-u16: Builder -> I64 -> I64 -> I64 -> Builder
+slot-u16 b slot x d = slot-scalar b slot 2 x d
+
+slot-i16: Builder -> I64 -> I64 -> I64 -> Builder
+slot-i16 b slot x d = slot-scalar b slot 2 x d
+
+slot-u32: Builder -> I64 -> I64 -> I64 -> Builder
+slot-u32 b slot x d = slot-scalar b slot 4 x d
+
+slot-i32: Builder -> I64 -> I64 -> I64 -> Builder
+slot-i32 b slot x d = slot-scalar b slot 4 x d
+
+slot-u64: Builder -> I64 -> I64 -> I64 -> Builder
+slot-u64 b slot x d = slot-scalar b slot 8 x d
+
+slot-i64: Builder -> I64 -> I64 -> I64 -> Builder
+slot-i64 b slot x d = slot-scalar b slot 8 x d
+
+-- | A float field; compared with its default by bit pattern, as the Rust
+-- builder's `PartialEq` does for every value but NaN.
+slot-f32: Builder -> I64 -> F32 -> F32 -> Builder
+slot-f32 b slot x d = slot-scalar b slot 4 (f32-i64 x) (f32-i64 d)
+
+slot-f64: Builder -> I64 -> F64 -> F64 -> Builder
+slot-f64 b slot x d = slot-scalar b slot 8 (f64-i64 x) (f64-i64 d)
+
+-- | A field holding an offset to an object already written (a string, a
+-- vector, a table).
+slot-offset: Builder -> I64 -> I64 -> Builder
+slot-offset b0 slot target =
+  let b = in-table b0 "a slot" in
+  if failed b then b
+    else
+      let (b1, at) = push-offset b target in
+      track b1 slot at
+
+-- | A struct field: its bytes, already laid out, and its alignment.
+slot-struct: Builder -> I64 -> Bytes -> I64 -> Builder
+slot-struct b0 slot bytes alignment =
+  let b = in-table b0 "a struct slot" in
+  if failed b then b
+    else
+      let (b1, at) = push-struct b bytes alignment in
+      track b1 slot at
+
+-- Tables --------------------------------------------------------------------
+
+-- | Start a table; its start revloc, to pass to `end-table`.
+start-table: Builder -> (Builder, I64)
+start-table b =
+  if b.bnested then (fail b (Misuse "start-table inside a table or vector"), used-space b)
+    else (set-nested b True, used-space b)
+
+-- | The vtable length the fields need: 4 bytes of header and 2 per slot up
+-- to the highest one written.
+vtable-len: List FieldLoc -> I64
+vtable-len fs = case fs of
+  Nil -> 4
+  Cons f rest -> let m = vtable-len rest in
+    let need = wrapping-add-i64 f.fslot 2 in
+    if m < need then need else m
+
+write-fields: Bytes -> I64 -> I64 -> List FieldLoc -> Unit
+write-fields buf vt objrev fs = case fs of
+  Nil -> ()
+  Cons f rest ->
+    -- Fields are kept newest first; writing the oldest first leaves the
+    -- newest value in a slot written twice, as the Rust builder does.
+    let _ = write-fields buf vt objrev rest in
+    store-scalar buf (wrapping-add-i64 vt f.fslot) 2 (wrapping-sub-i64 objrev f.fat)
+
+-- | The revloc of a written vtable equal to the `len` bytes at `vt`.
+find-vtable: Bytes -> I64 -> I64 -> List I64 -> Option I64
+find-vtable buf vt len revs = case revs of
+  Nil -> None
+  Cons rev rest ->
+    let old = wrapping-sub-i64 (bytes-len-i64 buf) rev in
+    if eq-i64 (load-scalar buf old 2) len && same-bytes buf vt old (nat-of len) then Some rev
+      else find-vtable buf vt len rest
+
+-- | The vtable just written at `vt` kept, or zeroed and taken back when an
+-- equal one was written before; the vtable's revloc either way.
+keep-vtable: Builder -> I64 -> I64 -> (Builder, I64)
+keep-vtable b vt len = case find-vtable b.bbuf vt len b.bvtables of
+  Some rev ->
+    let _ = fill-zero b.bbuf vt (nat-of len) in
+    (set-head b (wrapping-add-i64 vt len), rev)
+  None -> (set-vtables b (Cons (used-space b) b.bvtables), used-space b)
+
+-- | Finish the table started at revloc `start`: its vtable written, or an
+-- equal one reused; the table's revloc.
+end-table: Builder -> I64 -> (Builder, I64)
+end-table b0 start =
+  if not b0.bnested then (fail b0 (Misuse "end-table outside a table"), used-space b0)
+    else
+      let (b1, objrev) = push-scalar b0 4 4042322160 in
+      let len = vtable-len b1.bfields in
+      let (b2, vt) = make-space b1 len in
+      if failed b2 then (b2, objrev)
+        else
+          let buf = b2.bbuf in
+          let _ = fill-zero buf vt (nat-of len) in
+          let _ = store-scalar buf vt 2 len in
+          let _ = store-scalar buf (wrapping-add-i64 vt 2) 2 (wrapping-sub-i64 objrev start) in
+          let _ = write-fields buf vt objrev b2.bfields in
+          let (b3, final) = keep-vtable b2 vt len in
+          let table-pos = wrapping-sub-i64 (bytes-len-i64 buf) objrev in
+          let _ = store-scalar buf table-pos 4 (wrapping-sub-i64 final objrev) in
+          (set-nested (set-fields b3 Nil) False, objrev)
+
+-- | The revloc of the table at revloc `table` if field `slot` is set,
+-- otherwise `b` with a missing required field recorded.
+required: Builder -> I64 -> I64 -> String -> Builder
+required b table slot name =
+  let buf = b.bbuf in
+  let pos = wrapping-sub-i64 (bytes-len-i64 buf) table in
+  let soff = load-scalar buf pos 4 in
+  let vt = wrapping-sub-i64 pos (sign-extend-i32 soff) in
+  let vlen = load-scalar buf vt 2 in
+  let entry = if wrapping-add-i64 slot 2 <= vlen then load-scalar buf (wrapping-add-i64 vt slot) 2 else 0 in
+  if eq-i64 entry 0 then fail b (MissingRequiredField name) else b
+
+sign-extend-i32: I64 -> I64
+sign-extend-i32 v = if 2147483648 <= v then wrapping-sub-i64 v 4294967296 else v
+
+-- Vectors and strings -------------------------------------------------------
+
+-- | Start a vector of `n` elements of `size` bytes aligned to `alignment`;
+-- push its elements last first, then call `end-vector`.
+start-vector: Builder -> I64 -> I64 -> I64 -> Builder
+start-vector b n size alignment =
+  if b.bnested then fail b (Misuse "start-vector inside a table or vector")
+    else set-nested (align b (wrapping-mul-i64 n size) (if alignment < 4 then 4 else alignment)) True
+
+-- | Finish a vector of `n` elements; its revloc.
+end-vector: Builder -> I64 -> (Builder, I64)
+end-vector b n =
+  if not b.bnested then (fail b (Misuse "end-vector outside a vector"), used-space b)
+    else
+      let (b1, at) = push-scalar b 4 n in
+      (set-nested b1 False, at)
+
+-- | A string: its UTF-8 bytes, a zero after them, a length in front.
+create-string: Builder -> String -> (Builder, I64)
+create-string b s = create-byte-string b (string-to-bytes s)
+
+-- | A byte string, laid out as a string is.
+create-byte-string: Builder -> Bytes -> (Builder, I64)
+create-byte-string b0 content =
+  if b0.bnested then (fail b0 (Misuse "create-string inside a table or vector"), used-space b0)
+    else
+      let n = bytes-len-i64 content in
+      let b1 = align b0 (wrapping-add-i64 n 1) 4 in
+      let (b2, _) = push-scalar b1 1 0 in
+      let (b3, h) = make-space b2 n in
+      let _ = if failed b3 then () else copy-bytes b3.bbuf h content 0 n in
+      push-scalar b3 4 n
+
+-- | The string at revloc `rev`, as bytes.
+string-at: Builder -> I64 -> Bytes
+string-at b rev =
+  let pos = wrapping-sub-i64 (bytes-len-i64 b.bbuf) rev in
+  let n = load-scalar b.bbuf pos 4 in
+  let out = bytes-new (nat-of n) in
+  let _ = copy-bytes out 0 b.bbuf (wrapping-add-i64 pos 4) n in
+  out
+
+-- | A string written once: a second call with equal contents returns the
+-- first one's revloc.
+create-shared-string: Builder -> String -> (Builder, I64)
+create-shared-string b s =
+  let bytes = string-to-bytes s in
+  case find-string b bytes b.bstrings of
+    Some rev -> (b, rev)
+    None ->
+      let (b1, rev) = create-byte-string b bytes in
+      (set-strings b1 (Cons rev b1.bstrings), rev)
+
+find-string: Builder -> Bytes -> List I64 -> Option I64
+find-string b bytes revs = case revs of
+  Nil -> None
+  Cons rev rest -> if string-at b rev == bytes then Some rev else find-string b bytes rest
+
+-- | A vector of scalars of `size` bytes each, in order.
+create-vector-scalars: Builder -> I64 -> List I64 -> (Builder, I64)
+create-vector-scalars b0 size xs =
+  let n = count xs in
+  let b1 = start-vector b0 n size size in
+  let b2 = push-all-scalars b1 size (reverse xs) in
+  end-vector b2 n
+
+push-all-scalars: Builder -> I64 -> List I64 -> Builder
+push-all-scalars b size xs = case xs of
+  Nil -> b
+  Cons x rest -> let (b1, _) = push-scalar b size x in push-all-scalars b1 size rest
+
+-- | A vector of offsets to objects already written (tables, strings,
+-- vectors), in order.
+create-vector-offsets: Builder -> List I64 -> (Builder, I64)
+create-vector-offsets b0 refs =
+  let n = count refs in
+  let b1 = start-vector b0 n 4 4 in
+  let b2 = push-all-offsets b1 (reverse refs) in
+  end-vector b2 n
+
+push-all-offsets: Builder -> List I64 -> Builder
+push-all-offsets b refs = case refs of
+  Nil -> b
+  Cons r rest -> let (b1, _) = push-offset b r in push-all-offsets b1 rest
+
+-- | A vector of structs, each already laid out, `size` bytes aligned to
+-- `alignment`, in order.
+create-vector-structs: Builder -> I64 -> I64 -> List Bytes -> (Builder, I64)
+create-vector-structs b0 size alignment structs =
+  let n = count structs in
+  let b1 = start-vector b0 n size alignment in
+  let b2 = push-all-structs b1 alignment (reverse structs) in
+  end-vector b2 n
+
+push-all-structs: Builder -> I64 -> List Bytes -> Builder
+push-all-structs b alignment xs = case xs of
+  Nil -> b
+  Cons x rest -> let (b1, _) = push-struct b x alignment in push-all-structs b1 alignment rest
+
+-- Finishing -----------------------------------------------------------------
+
+finish-with: Builder -> I64 -> Option String -> Bool -> Builder
+finish-with b0 root ident prefixed =
+  if b0.bfinished then fail b0 (Misuse "finish on a finished buffer")
+    else if b0.bnested then fail b0 (Misuse "finish inside a table or vector")
+    else
+      let b1 = set-vtables b0 Nil in
+      let id-bytes = from-option (bytes-new 0) (map-option string-to-bytes ident) in
+      let to-align = wrapping-add-i64 4 (wrapping-add-i64 (if prefixed then 4 else 0) (bytes-len-i64 id-bytes)) in
+      let b2 = align b1 to-align b1.balign in
+      let (b3, h) = make-space b2 (bytes-len-i64 id-bytes) in
+      let _ = if failed b3 then () else copy-bytes b3.bbuf h id-bytes 0 (bytes-len-i64 id-bytes) in
+      let (b4, _) = push-offset b3 root in
+      let b5 = if prefixed then prefix-size b4 else b4 in
+      set-finished b5 True
+
+prefix-size: Builder -> Builder
+prefix-size b = let (b1, _) = push-scalar b 4 (used-space b) in b1
+
+-- | Finish with the table at revloc `root` as the root, and a 4-character
+-- file identifier if one is given.
+finish: Builder -> I64 -> Option String -> Builder
+finish b root ident = finish-with b root ident False
+
+-- | Finish as `finish` does, with the buffer's length in front.
+finish-size-prefixed: Builder -> I64 -> Option String -> Builder
+finish-size-prefixed b root ident = finish-with b root ident True
+
+finish-minimal: Builder -> I64 -> Builder
+finish-minimal b root = finish-with b root None False
+
+-- | The bytes written so far, finished or not.
+unfinished-data: Builder -> Bytes
+unfinished-data b =
+  let n = used-space b in
+  let out = bytes-new (nat-of n) in
+  let _ = copy-bytes out 0 b.bbuf b.bhead n in
+  out
+
+-- | The finished buffer, or the first error the builder recorded.
+finished-data: Builder -> Result FbError Bytes
+finished-data b = case b.berr of
+  Some e -> Err e
+  None -> if b.bfinished then Ok (unfinished-data b) else Err (Misuse "finished-data before finish")
