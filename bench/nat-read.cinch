@@ -1,8 +1,7 @@
--- | A table reader whose every load is proved in bounds: positions are exact `Nat`, each
--- load takes its bound as evidence from a `decide`, and a read past the buffer's end
--- answers 0. Plain values, no `Result`, so nothing allocates. The proved counterpart of
--- flatbuffers/read for `bench-proved.cinch`; the reader the library ships moves to this
--- form once it runs as fast.
+-- | A table reader on exact `Nat` positions: each load takes its bound as evidence from
+-- a `decide`, and a read past the buffer's end answers 0. Plain values, no `Result`, so
+-- nothing allocates. The `Nat` counterpart of flatbuffers/read for `bench-nat.cinch`;
+-- the shipped reader moves to `Nat` positions once they cost nothing.
 import data/core
 import data/bytes
 import data/machine

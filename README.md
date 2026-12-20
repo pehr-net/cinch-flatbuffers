@@ -79,26 +79,29 @@ inline.
   runner -- check main.cinch  # any cinch command, in the shipped tree
   ```
 
-- **A proof must not cost speed.** `bench-unchecked.cinch` runs a table-reading workload
-  on the shipped reader (`I64` positions, each read checks its own bound);
-  `bench-proved.cinch` runs the same workload on `bench/proved-read`, whose every load is
-  proved in bounds over `Nat` and allocates nothing. Both exit 0 only when 2M passes sum
-  as they should. The shipped reader moves to the proved form when the two run within
-  noise of each other on the compiler we use; a compiler patch is measured on both
-  (cinch-arrow's `upstream/README.md`, "Rules for a compiler patch").
+- **A proof must not cost speed.** Every load in the shipped reader is proved in bounds
+  already: Cinch's byte loads refuse to compile without bound evidence, and the branch that
+  guards each load supplies it (a byte at a time, or a `u32` under one bound, the standard
+  library's form for an `I64` position). What a stronger statement would add is exact
+  positions that cannot wrap. `bench-i64.cinch` runs a table-reading workload on the
+  shipped reader; `bench-nat.cinch` runs it on `bench/nat-read`, whose positions are exact
+  `Nat` and whose loads take their bounds as evidence. Both exit 0 only when 2M passes sum
+  as they should. The shipped reader moves to `Nat` positions when the two run within
+  noise of each other; a compiler patch is measured on both (cinch-arrow's
+  `upstream/README.md`, "Rules for a compiler patch").
 
   ```
   runner --bench              # both, 5 interleaved rounds, medians
   runner --bench --patched    # with cinch-arrow's patched compiler
   ```
 
-  2026-12-20, `--opt-level 2`: pinned compiler, unchecked 0.82 s, proved 0.79 s; patched
-  (cinch-arrow patches 0003, 0004 and 0006), unchecked 0.09 s, proved 0.21 s. The pinned
+  2026-12-20, `--opt-level 2`: pinned compiler, `I64` 0.69 s, `Nat` 0.96 s; patched
+  (cinch-arrow patches 0003, 0004 and 0006), `I64` 0.08 s, `Nat` 0.23 s. The pinned
   compiler links the standard library as a prebuilt object the optimiser cannot see into,
   which costs both readers most of their time; 0006 lowers it with the program at
-  `--opt-level 2`, and the pinned compiler does the same under `CINCH_BASE_ARTIFACT=0`.
-  The gap that remains is exact `Nat`'s tag test and overflow guard on each operation
-  (cinch-arrow friction item 29), so the shipped reader stays on `I64`.
+  `--opt-level 2`, as the pinned compiler does under `CINCH_BASE_ARTIFACT=0`. The gap that
+  remains is exact `Nat`'s tag test and overflow guard on each operation (cinch-arrow
+  friction item 29).
 - **Port, don't invent.** Each test keeps its Rust name in its outcome, so a failure here
   names the Rust test to read. Byte expectations are copied from the Rust source; when one
   fails, check the transcription against the Rust comments first (they split a 4-byte

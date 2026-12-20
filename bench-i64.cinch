@@ -1,7 +1,8 @@
--- | Speed of the reader as shipped (flatbuffers/read): positions are `I64`, every read
--- checks its own bound and answers 0 past the buffer's end. `bench-proved.cinch` runs the
--- same workload on a reader whose loads are proved in bounds; `runner
--- --bench` times the two together.
+-- | Speed of the reader as shipped (flatbuffers/read): positions are `I64`, and every
+-- load is proved in bounds by the branch that guards it (a byte, or a `u32` under one
+-- bound), answering 0 past the buffer's end. `bench-nat.cinch` runs the same workload on
+-- a reader whose positions are exact `Nat`; `runner --bench` times the two
+-- together.
 import data/core
 import flatbuffers/build
 import flatbuffers/read

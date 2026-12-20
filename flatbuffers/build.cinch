@@ -107,8 +107,13 @@ byte1 v = bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 8)) 255
 join2: I64 -> I64 -> I64
 join2 lo hi = bit-or-i64 lo (wrapping-shl-i64 hi (wrapping-i64-to-u32 8))
 
+-- | The `u32` at `i`, one load under one bound (0 outside `b`). The bound is the standard
+-- library's own form for an `I64` position: `0 <= i` and `4 <= n` as branch facts, then
+-- `nat-from-i64 i <= n - 4`, which `bytes-load-le32-at` takes as `i + 4 <= bytes-len-i64 b`.
 load-u32: Bytes -> I64 -> I64
-load-u32 b i = bit-or-i64 (load-u16 b i) (wrapping-shl-i64 (load-u16 b (wrapping-add-i64 i 2)) (wrapping-i64-to-u32 16))
+load-u32 b i =
+  let n = bytes-len b in
+  if 0 <= i && 4 <= n then (if nat-from-i64 i <= n - 4 then u32-to-i64 (bytes-load-le32-at b i) else 0) else 0
 
 -- | Copy `n` bytes of `src` from `si` to `dst` at `di`; nothing when either
 -- range falls outside its buffer.

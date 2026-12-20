@@ -1,11 +1,11 @@
--- | The workload of `bench-unchecked.cinch` on bench/proved-read, whose loads are proved
--- in bounds. The two should run within noise of each other; a gap is a cost of proof,
--- and a compiler change that widens it is not one to offer (upstream/README.md in
--- cinch-arrow).
+-- | The workload of `bench-i64.cinch` on bench/nat-read, whose positions are exact `Nat`
+-- and whose loads take their bounds as evidence. Both readers are proved memory-safe;
+-- the gap between them is the price of exact positions, and a compiler change that
+-- widens it is not one to offer (upstream/README.md in cinch-arrow).
 import data/core
 import flatbuffers/build
 import tests/read
-import bench/proved-read
+import bench/nat-read
 
 #[decreases(k)]
 inv-sum: Bytes -> Nat -> Nat -> I64 -> Nat -> I64
