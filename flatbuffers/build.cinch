@@ -42,6 +42,7 @@ export create-string, create-byte-string, create-shared-string
 export create-vector-scalars, create-vector-offsets, create-vector-structs
 export finish, finish-size-prefixed, finish-minimal, finished-data, unfinished-data, required
 export reset, store-scalar, load-scalar, copy-bytes, nat-of
+export abs-of, offset-to, sign-extend-i32
 
 -- Byte access ---------------------------------------------------------------
 
@@ -56,8 +57,8 @@ store-scalar b i size v =
   if eq-i64 size 8 then store-le64 b i v
     else if eq-i64 size 4 then store-le32 b i v
     else if eq-i64 size 2 then
-      let _ = store-u8 b i (bit-and-i64 v 255) in
-      store-u8 b (wrapping-add-i64 i 1) (bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 8)) 255)
+      let _ = store-u8 b i (byte0 v) in
+      store-u8 b (wrapping-add-i64 i 1) (byte1 v)
     else store-u8 b i (bit-and-i64 v 255)
 
 store-u8: Bytes -> I64 -> I64 -> Unit
@@ -93,7 +94,18 @@ load-scalar b i size =
     else bit-or-i64 (load-u32 b i) (wrapping-shl-i64 (load-u32 b (wrapping-add-i64 i 4)) (wrapping-i64-to-u32 32))
 
 load-u16: Bytes -> I64 -> I64
-load-u16 b i = bit-or-i64 (load-u8 b i) (wrapping-shl-i64 (load-u8 b (wrapping-add-i64 i 1)) (wrapping-i64-to-u32 8))
+load-u16 b i = join2 (load-u8 b i) (load-u8 b (wrapping-add-i64 i 1))
+
+-- | Byte 0 and byte 1 of `v`, as `store-scalar` writes a `u16`.
+byte0: I64 -> I64
+byte0 v = bit-and-i64 v 255
+
+byte1: I64 -> I64
+byte1 v = bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 8)) 255
+
+-- | The `u16` whose little-endian bytes are `lo` and `hi`, as `load-u16` reads one.
+join2: I64 -> I64 -> I64
+join2 lo hi = bit-or-i64 lo (wrapping-shl-i64 hi (wrapping-i64-to-u32 8))
 
 load-u32: Bytes -> I64 -> I64
 load-u32 b i = bit-or-i64 (load-u16 b i) (wrapping-shl-i64 (load-u16 b (wrapping-add-i64 i 2)) (wrapping-i64-to-u32 16))
@@ -199,7 +211,7 @@ force-defaults b f = mk b.bbuf b.bhead b.balign b.bfields b.bvtables b.bnested b
 
 -- | The vtable byte offset of field number `id`.
 field-slot: I64 -> I64
-field-slot id = wrapping-add-i64 4 (wrapping-mul-i64 2 id)
+field-slot id = wrapping-add-i64 4 (wrapping-add-i64 id id)
 
 capacity: Builder -> I64
 capacity b = bytes-len-i64 b.bbuf
@@ -248,10 +260,24 @@ make-space b want =
 align: Builder -> I64 -> I64 -> Builder
 align b len alignment =
   let b1 = if b.balign < alignment then set-align b alignment else b in
-  let pad = bit-and-i64 (wrapping-sub-i64 0 (wrapping-add-i64 (used-space b1) len)) (wrapping-sub-i64 alignment 1) in
+  let pad = pad-for (wrapping-add-i64 (used-space b1) len) alignment in
   let (b2, h) = make-space b1 pad in
   let _ = fill-zero b2.bbuf h (nat-of pad) in
   b2
+
+-- | The zeros that bring `used` bytes to a multiple of `alignment`, a power of two.
+pad-for: I64 -> I64 -> I64
+pad-for used alignment = bit-and-i64 (wrapping-sub-i64 0 used) (wrapping-sub-i64 alignment 1)
+
+-- | The absolute position, in a buffer of `len` bytes, of the byte at revloc `rev`
+-- (a distance from the buffer's end, which is how the builder names what it wrote).
+abs-of: I64 -> I64 -> I64
+abs-of len rev = wrapping-sub-i64 len rev
+
+-- | The value an offset written at revloc `from` holds to refer to revloc `to`: the
+-- distance a reader adds at `from` to reach `to`.
+offset-to: I64 -> I64 -> I64
+offset-to from to = wrapping-sub-i64 from to
 
 -- Scalars -------------------------------------------------------------------
 
@@ -312,7 +338,7 @@ push-offset b target =
   let b1 = align b 4 4 in
   let (b2, h) = make-space b1 4 in
   let at = used-space b2 in
-  let _ = if failed b2 then () else store-scalar b2.bbuf h 4 (wrapping-sub-i64 at target) in
+  let _ = if failed b2 then () else store-scalar b2.bbuf h 4 (offset-to at target) in
   (b2, at)
 
 -- | A struct's bytes, already laid out, aligned to `alignment`.
@@ -426,14 +452,14 @@ write-fields buf vt objrev fs = case fs of
     -- Fields are kept newest first; writing the oldest first leaves the
     -- newest value in a slot written twice, as the Rust builder does.
     let _ = write-fields buf vt objrev rest in
-    store-scalar buf (wrapping-add-i64 vt f.fslot) 2 (wrapping-sub-i64 objrev f.fat)
+    store-scalar buf (wrapping-add-i64 vt f.fslot) 2 (offset-to objrev f.fat)
 
 -- | The revloc of a written vtable equal to the `len` bytes at `vt`.
 find-vtable: Bytes -> I64 -> I64 -> List I64 -> Option I64
 find-vtable buf vt len revs = case revs of
   Nil -> None
   Cons rev rest ->
-    let old = wrapping-sub-i64 (bytes-len-i64 buf) rev in
+    let old = abs-of (bytes-len-i64 buf) rev in
     if eq-i64 (load-scalar buf old 2) len && same-bytes buf vt old (nat-of len) then Some rev
       else find-vtable buf vt len rest
 
@@ -463,8 +489,8 @@ end-table b0 start =
           let _ = store-scalar buf (wrapping-add-i64 vt 2) 2 (wrapping-sub-i64 objrev start) in
           let _ = write-fields buf vt objrev b2.bfields in
           let (b3, final) = keep-vtable b2 vt len in
-          let table-pos = wrapping-sub-i64 (bytes-len-i64 buf) objrev in
-          let _ = store-scalar buf table-pos 4 (wrapping-sub-i64 final objrev) in
+          let table-pos = abs-of (bytes-len-i64 buf) objrev in
+          let _ = store-scalar buf table-pos 4 (offset-to final objrev) in
           (set-nested (set-fields b3 Nil) False, objrev)
 
 -- | The revloc of the table at revloc `table` if field `slot` is set,
@@ -472,7 +498,7 @@ end-table b0 start =
 required: Builder -> I64 -> I64 -> String -> Builder
 required b table slot name =
   let buf = b.bbuf in
-  let pos = wrapping-sub-i64 (bytes-len-i64 buf) table in
+  let pos = abs-of (bytes-len-i64 buf) table in
   let soff = load-scalar buf pos 4 in
   let vt = wrapping-sub-i64 pos (sign-extend-i32 soff) in
   let vlen = load-scalar buf vt 2 in
@@ -480,7 +506,7 @@ required b table slot name =
   if eq-i64 entry 0 then fail b (MissingRequiredField name) else b
 
 sign-extend-i32: I64 -> I64
-sign-extend-i32 v = if 2147483648 <= v then wrapping-sub-i64 v 4294967296 else v
+sign-extend-i32 v = if le-i64 2147483648 v then wrapping-sub-i64 v 4294967296 else v
 
 -- Vectors and strings -------------------------------------------------------
 
@@ -626,3 +652,45 @@ finished-data: Builder -> Result FbError Bytes
 finished-data b = case b.berr of
   Some e -> Err e
   None -> if b.bfinished then Ok (unfinished-data b) else Err (Misuse "finished-data before finish")
+
+-- Laws ------------------------------------------------------------------------
+--
+-- What the builder's layout arithmetic guarantees, proved by the checker over the
+-- functions above for every 64-bit input the hypotheses allow. They run nothing.
+-- `a` is an alignment: a power of two (`a & (a - 1) == 0`) and at least 1.
+
+-- Padding brings the bytes written to a multiple of the alignment,
+proof pad-aligns: (u: I64) -> (a: I64) -> (pow2: bit-and-i64 a (wrapping-sub-i64 a 1) == 0) -> bit-and-i64 (wrapping-add-i64 u (pad-for u a)) (wrapping-sub-i64 a 1) == 0
+pad-aligns u a pow2 = by bv_decide
+
+-- is never negative,
+proof pad-not-negative: (u: I64) -> (a: I64) -> (pow2: bit-and-i64 a (wrapping-sub-i64 a 1) == 0) -> (pos: le-i64 1 a == True) -> le-i64 0 (pad-for u a) == True
+pad-not-negative u a pow2 pos = by bv_decide
+
+-- is less than the alignment,
+proof pad-below-alignment: (u: I64) -> (a: I64) -> (pow2: bit-and-i64 a (wrapping-sub-i64 a 1) == 0) -> (pos: le-i64 1 a == True) -> lt-i64 (pad-for u a) a == True
+pad-below-alignment u a pow2 pos = by bv_decide
+
+-- and is nothing when the bytes are already aligned.
+proof pad-none-when-aligned: (u: I64) -> (a: I64) -> (pow2: bit-and-i64 a (wrapping-sub-i64 a 1) == 0) -> (aligned: bit-and-i64 u (wrapping-sub-i64 a 1) == 0) -> pad-for u a == 0
+pad-none-when-aligned u a pow2 aligned = by bv_decide
+
+-- A `u16` split into the two bytes `store-scalar` writes joins back, as `load-u16`
+-- reads it, to its low 16 bits.
+proof u16-bytes-round-trip: (v: I64) -> join2 (byte0 v) (byte1 v) == bit-and-i64 v 65535
+u16-bytes-round-trip v = by bv_decide
+
+-- Sign-extending 32 bits keeps them, and gives a value in the `i32` range.
+proof sign-extend-i32-keeps-bits: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 4294967296 == True) -> bit-and-i64 (sign-extend-i32 v) 4294967295 == v
+sign-extend-i32-keeps-bits v lo hi = by bv_decide
+
+proof sign-extend-i32-at-least-min: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 4294967296 == True) -> le-i64 (-2147483648) (sign-extend-i32 v) == True
+sign-extend-i32-at-least-min v lo hi = by bv_decide
+
+proof sign-extend-i32-below-max: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 4294967296 == True) -> lt-i64 (sign-extend-i32 v) 2147483648 == True
+sign-extend-i32-below-max v lo hi = by bv_decide
+
+-- Two fields a vtable can hold (ids below 32768, so slots fit its `u16` length) never
+-- share a slot.
+proof field-slots-distinct: (a: I64) -> (c: I64) -> (ra1: le-i64 0 a == True) -> (ra2: lt-i64 a 32768 == True) -> (rc1: le-i64 0 c == True) -> (rc2: lt-i64 c 32768 == True) -> (same: field-slot a == field-slot c) -> a == c
+field-slots-distinct a c ra1 ra2 rc1 rc2 same = by bv_decide

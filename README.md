@@ -32,6 +32,39 @@ A schema is a value: each table lists its fields (name, id, type, required), a t
 scalar or struct of so many bytes, a string, a table by index, a vector of one of those, or
 a union with its table alternatives. `tests/verify.cinch` writes Monster's schema that way.
 
+## What is proved, and what is tested
+
+The 51 tests check behaviour on the inputs they run. On top of them, the checker proves 16
+laws about the builder's and the reader's arithmetic for every 64-bit input their
+hypotheses allow (`proof` blocks at the end of `flatbuffers/build.cinch` and
+`flatbuffers/read.cinch`, checked by `bv_decide` on every build). A proof runs nothing, so
+it costs no speed. The functions the laws name are the ones the code calls, not copies.
+
+| Law | What it guarantees |
+| --- | --- |
+| `pad-aligns`, `pad-not-negative`, `pad-below-alignment`, `pad-none-when-aligned` | For any power-of-two alignment, the padding `align` writes brings the bytes written to a multiple of it. It is never negative, is less than the alignment, and is nothing when the bytes are already aligned |
+| `u16-bytes-round-trip` | The two bytes `store-scalar` writes for a `u16` join back, as `load-u16` reads them, to its low 16 bits |
+| `sign-extend-i32-keeps-bits`, `-at-least-min`, `-below-max` | The builder's 32-bit sign extension keeps the bits and gives a value in the `i32` range |
+| `field-slots-distinct` | Two field ids a vtable can hold never share a slot |
+| `sign-extends-agree` | The reader's 32-bit sign extension is the builder's |
+| `i8-round-trip`, `i16-round-trip`, `i32-round-trip` | A signed value stored as its low bits reads back as itself |
+| `offset-reaches-target` | An offset `push-offset` writes (the root, offset fields, vectors of offsets) leads the reader to its target, whenever it fits a `u32` |
+| `entry-reaches-field` | A vtable entry `write-fields` writes leads `field-pos` to the field, whenever it fits a `u16` |
+| `soffset-reaches-vtable` | The signed offset `end-table` writes leads `field-pos` to the table's vtable, before or after it, whenever it fits an `i32` |
+
+Each law is refused when its conclusion is made false, and when its hypotheses are removed,
+so none holds vacuously and none of its conditions is decoration. Still tested, not
+proved: that a value stored as `n` bytes loads back as its low `n` bits (that step goes
+through `Bytes`); that vector elements do not overlap (a law over `size * i` needs 64-bit
+multiplication, which `bv_decide` refuses); and the builder's and verifier's control flow.
+
+Cost, 2026-12-20, `--opt-level 2`: the reader bench runs as before (pinned compiler 0.83 s,
+patched 0.45 s), and 200,000 monster builds take 1.68 s pinned and 1.45 s patched, before
+and after alike. To be proved, the code says `le-i64` where it said `<=`, `id + id` where it
+said `2 * id`, and calls six small helpers (`pad-for`, `byte0`, `byte1`, `join2`, `abs-of`,
+`offset-to`, and in the reader `target-of`, `vtable-at`) where it wrote their arithmetic
+inline.
+
 ## Working here
 
 - **Cinch runs only on the VM.** `cincha.test`, which the maintainers' tooling builds and
