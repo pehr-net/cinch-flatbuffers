@@ -103,7 +103,8 @@ inline.
   remains is exact `Nat`'s tagged representation: each value is tagged, tag-tested and
   untagged around every operation, and neither `#[inline(always)]` on the small readers
   nor `--case-of-case` removes it (cinch-arrow friction item 29). A bound is written as an
-  `if`, never `case decide`, which cost the `Nat` reader a quarter of its time (item 35).
+  `if`, not `case decide`, which costs the `Nat` reader a quarter of its time on the pinned
+  compiler (item 35); cinch-arrow's patch 0007 makes the two cost the same.
 - **Port, don't invent.** Each test keeps its Rust name in its outcome, so a failure here
   names the Rust test to read. Byte expectations are copied from the Rust source; when one
   fails, check the transcription against the Rust comments first (they split a 4-byte
