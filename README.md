@@ -95,13 +95,15 @@ inline.
   runner --bench --patched    # with cinch-arrow's patched compiler
   ```
 
-  2026-12-20, `--opt-level 2`: pinned compiler, `I64` 0.69 s, `Nat` 0.96 s; patched
-  (cinch-arrow patches 0003, 0004 and 0006), `I64` 0.08 s, `Nat` 0.23 s. The pinned
+  2026-12-20, `--opt-level 2`: pinned compiler, `I64` 0.63 s, `Nat` 0.88 s; patched
+  (cinch-arrow patches 0003, 0004 and 0006), `I64` 0.07 s, `Nat` 0.16 s. The pinned
   compiler links the standard library as a prebuilt object the optimiser cannot see into,
   which costs both readers most of their time; 0006 lowers it with the program at
   `--opt-level 2`, as the pinned compiler does under `CINCH_BASE_ARTIFACT=0`. The gap that
-  remains is exact `Nat`'s tag test and overflow guard on each operation (cinch-arrow
-  friction item 29).
+  remains is exact `Nat`'s tagged representation: each value is tagged, tag-tested and
+  untagged around every operation, and neither `#[inline(always)]` on the small readers
+  nor `--case-of-case` removes it (cinch-arrow friction item 29). A bound is written as an
+  `if`, never `case decide`, which cost the `Nat` reader a quarter of its time (item 35).
 - **Port, don't invent.** Each test keeps its Rust name in its outcome, so a failure here
   names the Rust test to read. Byte expectations are copied from the Rust source; when one
   fails, check the transcription against the Rust comments first (they split a 4-byte
