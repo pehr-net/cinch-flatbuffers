@@ -16,14 +16,14 @@ import data/path (path-from-string)
 import data/result
 import effect/file
 
-say: String -> [IO r] Unit
+say: String -> [IO] Unit
 say s = ioWrite (string-to-bytes (string-concat s "\n"))
 
 all-tests: Bytes -> Bytes -> List Outcome
 all-tests cpp python = append-list (layout-tests ()) (append-list (dedup-tests ()) (append-list (read-tests cpp python) (verify-tests cpp python)))
 
 -- | The whole of the file at `path` (a gold file, under 64 KiB), or no bytes.
-slurp: String -> [IO r] Bytes
+slurp: String -> [IO] Bytes
 slurp path = do
   opened <- file-open (path-from-string path)
   case opened of
@@ -35,7 +35,7 @@ slurp path = do
         Err _ -> bytes-new 0
         Ok b -> b
 
-report: List Outcome -> I64 -> I64 -> [IO r] Int
+report: List Outcome -> I64 -> I64 -> [IO] Int
 report os passed failed = case os of
   Nil -> do
     _ <- say (string-concat (i64-text passed) (string-concat " passed, " (string-concat (i64-text failed) " failed")))
@@ -46,7 +46,7 @@ report os passed failed = case os of
       _ <- say (string-concat "FAIL " (string-concat o.oname (string-concat ": " m)))
       report rest passed (wrapping-add-i64 failed 1)
 
-main: [IO r] Int
+main: [IO] Int
 main = do
   cpp <- slurp "gold/monsterdata_test.mon"
   python <- slurp "gold/monsterdata_python_wire.mon"
