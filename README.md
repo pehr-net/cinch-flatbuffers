@@ -102,7 +102,7 @@ inline.
   `--opt-level 2`, as the pinned compiler does under `CINCH_BASE_ARTIFACT=0`. The gap that
   remains is exact `Nat`'s tagged representation: each value is tagged, tag-tested and
   untagged around every operation, and neither `#[inline(always)]` on the small readers
-  nor `--case-of-case` removes it (cinch-arrow friction item 29). A bound is written as an
+  nor `--case-of-case` removes it (cinch-arrow seed friction item 29, in its docs/friction-rust-seed.md). A bound is written as an
   `if`, not `case decide`, which costs the `Nat` reader a quarter of its time on the pinned
   compiler (item 35); cinch-arrow's patch 0007 makes the two cost the same.
 - **Port, don't invent.** Each test keeps its Rust name in its outcome, so a failure here
