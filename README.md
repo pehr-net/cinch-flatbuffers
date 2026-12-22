@@ -83,7 +83,8 @@ inline.
   runner --patched            # the test suite on cinch-arrow's patched seed
   runner --patched --opt-level 2   # the same, optimised
   runner -- check main.cinch  # any cinch command, in the shipped tree
-  runner --stage3             # the suite on cinch-arrow's patched Stage 3
+  runner --stage3             # the suite on cinch-arrow's patched Stage 3, at --opt 2
+  runner --stage3 --opt-level 0    # the same, unoptimised
   ```
 
 - **The code compiles on both compilers**, the Rust seed (`--patched`) and Stage 3
@@ -113,7 +114,9 @@ inline.
   `reference/` is the same workload written with the Rust `flatbuffers` crate (26.12.11,
   Apache-2.0): it builds the example monster with the crate's builder and reads the same
   fields, 2M passes. 2026-12-21, Stage 3 patched (cinch-arrow `upstream/stage3`, main
-  `afc1a8f94`), `--opt 2`: `I64` 0.05 s, `Nat` 0.27 s, the reference 0.03 s. Stage 3
+  `afc1a8f94`), `--opt 2`: `I64` 0.05 s, `Nat` 0.27 s, the reference 0.03 s. Again on main
+  `e5cec2255`, 2026-12-22: `I64` 0.05 s, `Nat` 0.28 s, the reference 0.03 s, and the suite
+  51/51 at `--opt 0` and `--opt 2`. Stage 3
   compiles a module at a time; cinch-project links the modules with ThinLTO, without which
   the `I64` reader takes 0.17 s (cinch-arrow friction 21 and 22). With the load's bound
   through `Nat` (`nat-from-i64 i <= n - 4`, the standard library's form) the `I64` reader
