@@ -6,6 +6,12 @@ schema given as data. It ports the Rust runtime (google/flatbuffers v26.12.11,
 `rust/flatbuffers/`, Apache-2.0) and its test suite, so whether this library is right is
 answered by the same tests the Rust crate passes.
 
+**An independent port, owned by Pehr Anderson, in deference to the upstream authors.** It
+is not affiliated with or endorsed by Google, the FlatBuffers project or the Cinch project.
+FlatBuffers' format, its schema compiler `flatc` and its Rust runtime are authoritative:
+where this port disagrees with them, the bug is ours. The design and the tests it follows
+are the FlatBuffers authors' work, credited as such.
+
 Why it exists: Arrow's IPC metadata is FlatBuffers. cinch-arrow carries a reader and
 writer for Arrow's own tables only (`arrow/flatbuf.cinch` there, no verifier, no vtable
 sharing); if this library holds up, cinch-arrow can take it whole and Cinch gains a general
