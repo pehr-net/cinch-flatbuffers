@@ -74,19 +74,22 @@ inline.
   network, writes only its build and work directories).
 
   ```
-  runner                      # the test suite, exit 0 when every test passed
-  runner --opt-level 2        # the same, optimised
+  runner --patched            # the test suite on cinch-arrow's patched seed
+  runner --patched --opt-level 2   # the same, optimised
   runner -- check main.cinch  # any cinch command, in the shipped tree
   runner --stage3             # the suite on cinch-arrow's patched Stage 3
   ```
 
-- **The code compiles on both compilers**, the Rust seed (the maintainers' runner) and Stage 3
+- **The code compiles on both compilers**, the Rust seed (`--patched`) and Stage 3
   (`--stage3`). A form one of them refuses waits until a patch to each compiler admits it
-  (cinch-arrow's `upstream/README.md`, "Rules for a compiler patch").
+  (cinch-arrow's `upstream/README.md`, "Rules for a compiler patch"). The `u32` load's
+  `I64` bound needs cinch-arrow's 0013 on each (`upstream/compiler` with
+  the maintainers' tooling, `upstream/stage3`), so the pinned, unpatched seed
+  (the maintainers' runner alone) refuses it until those land.
 - **A proof must not cost speed.** Every load in the shipped reader is proved in bounds
   already: Cinch's byte loads refuse to compile without bound evidence, and the branch that
-  guards each load supplies it (a byte at a time, or a `u32` under one bound, the standard
-  library's form for an `I64` position). What a stronger statement would add is exact
+  guards each load supplies it (a byte at a time, or a `u32` under one `I64` bound,
+  `0 <= i && i <= wrapping-sub-i64 n 4`). What a stronger statement would add is exact
   positions that cannot wrap. `bench-i64.cinch` runs a table-reading workload on the
   shipped reader; `bench-nat.cinch` runs it on `bench/nat-read`, whose positions are exact
   `Nat` and whose loads take their bounds as evidence. Both exit 0 only when 2M passes sum
@@ -104,11 +107,12 @@ inline.
   `reference/` is the same workload written with the Rust `flatbuffers` crate (26.12.11,
   Apache-2.0): it builds the example monster with the crate's builder and reads the same
   fields, 2M passes. 2026-12-21, Stage 3 patched (cinch-arrow `upstream/stage3`, main
-  `afc1a8f94`), `--opt 2`: `I64` 0.06 s, `Nat` 0.27 s, the reference 0.03 s. Stage 3
+  `afc1a8f94`), `--opt 2`: `I64` 0.05 s, `Nat` 0.27 s, the reference 0.03 s. Stage 3
   compiles a module at a time; cinch-project links the modules with ThinLTO, without which
-  the `I64` reader takes 0.17 s (cinch-arrow friction 21 and 22). What remains is
-  allocating and freeing the `Option` each `get-ref` returns, about a third of the
-  instructions, and the tagged `Nat` arithmetic in each load's bound.
+  the `I64` reader takes 0.17 s (cinch-arrow friction 21 and 22). With the load's bound
+  through `Nat` (`nat-from-i64 i <= n - 4`, the standard library's form) the `I64` reader
+  ran 2.21G instructions and 0.06 s; on the `I64` bound, 1.68G (friction 23). What remains
+  is allocating and freeing the `Option` each `get-ref` returns.
 
   The seed, 2026-12-20, `--opt-level 2`: pinned compiler, `I64` 0.63 s, `Nat` 0.88 s; patched
   (cinch-arrow patches 0003, 0004 and 0006), `I64` 0.07 s, `Nat` 0.16 s. The pinned
