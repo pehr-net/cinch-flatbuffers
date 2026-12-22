@@ -132,8 +132,7 @@ inline.
   work (a rule learnt by compiling, a doc that misled) is recorded in cinch-arrow's
   README "Friction log", which collects feedback for Cinch's onboarding in one place.
 - **Licence.** Apache-2.0 ([LICENSE](LICENSE)), the licence of the FlatBuffers code it
-  ports. Whose copyright our own code is has not been settled, so no copyright line is
-  written yet. The gold files and the ported test expectations are Google's, unchanged
+  ports. Our own code is copyright 2026 Pehr Anderson. The gold files and the ported test expectations are Google's, unchanged
   ([gold/README.md](gold/README.md)); the Cinch library is a port and says so.
 - **Where it lives.** `origin` is the maintainers' private copy,
   which is the backup. Nothing is public.
