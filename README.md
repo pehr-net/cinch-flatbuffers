@@ -80,6 +80,9 @@ inline.
   runner --stage3             # the suite on cinch-arrow's patched Stage 3
   ```
 
+- **The code compiles on both compilers**, the Rust seed (the maintainers' runner) and Stage 3
+  (`--stage3`). A form one of them refuses waits until a patch to each compiler admits it
+  (cinch-arrow's `upstream/README.md`, "Rules for a compiler patch").
 - **A proof must not cost speed.** Every load in the shipped reader is proved in bounds
   already: Cinch's byte loads refuse to compile without bound evidence, and the branch that
   guards each load supplies it (a byte at a time, or a `u32` under one bound, the standard
