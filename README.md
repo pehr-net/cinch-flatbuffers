@@ -77,6 +77,7 @@ inline.
   runner                      # the test suite, exit 0 when every test passed
   runner --opt-level 2        # the same, optimised
   runner -- check main.cinch  # any cinch command, in the shipped tree
+  runner --stage3             # the suite on cinch-arrow's patched Stage 3
   ```
 
 - **A proof must not cost speed.** Every load in the shipped reader is proved in bounds
@@ -91,11 +92,22 @@ inline.
   `upstream/README.md`, "Rules for a compiler patch").
 
   ```
-  runner --bench              # both, 5 interleaved rounds, medians
-  runner --bench --patched    # with cinch-arrow's patched compiler
+  runner --bench              # both and the Rust reference, 5 rounds, medians
+  runner --bench --patched    # with cinch-arrow's patched seed
+  runner --bench --stage3     # with cinch-arrow's patched Stage 3
+  runner --fetch              # the reference's crates, once, for offline builds
   ```
 
-  2026-12-20, `--opt-level 2`: pinned compiler, `I64` 0.63 s, `Nat` 0.88 s; patched
+  `reference/` is the same workload written with the Rust `flatbuffers` crate (26.12.11,
+  Apache-2.0): it builds the example monster with the crate's builder and reads the same
+  fields, 2M passes. 2026-12-21, Stage 3 patched (cinch-arrow `upstream/stage3`, main
+  `afc1a8f94`), `--opt 2`: `I64` 0.06 s, `Nat` 0.27 s, the reference 0.03 s. Stage 3
+  compiles a module at a time; cinch-project links the modules with ThinLTO, without which
+  the `I64` reader takes 0.17 s (cinch-arrow friction 21 and 22). What remains is
+  allocating and freeing the `Option` each `get-ref` returns, about a third of the
+  instructions, and the tagged `Nat` arithmetic in each load's bound.
+
+  The seed, 2026-12-20, `--opt-level 2`: pinned compiler, `I64` 0.63 s, `Nat` 0.88 s; patched
   (cinch-arrow patches 0003, 0004 and 0006), `I64` 0.07 s, `Nat` 0.16 s. The pinned
   compiler links the standard library as a prebuilt object the optimiser cannot see into,
   which costs both readers most of their time; 0006 lowers it with the program at
@@ -123,4 +135,5 @@ inline.
 | `tests/` | The ported suite, one module per Rust test group, and `check` (outcomes, comparisons) |
 | `main.cinch` | Runs every test module. At the root, because the module root is the entry file's directory |
 | `gold/` | Buffers the C++ and Python builders wrote, and their schema |
+| `reference/` | The bench's workload with the Rust `flatbuffers` crate, the speed a Cinch reader is measured against; built on the VM only |
 | `scratch/` | A run's leavings, ignored by git |
