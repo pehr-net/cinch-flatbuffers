@@ -131,8 +131,12 @@ inline.
 - **Friction goes to cinch-arrow's log.** Anything about Cinch itself that slowed this
   work (a rule learnt by compiling, a doc that misled) is recorded in cinch-arrow's
   README "Friction log", which collects feedback for Cinch's onboarding in one place.
-- **Licence.** None chosen yet for this repository's own code; the gold files and the
-  ported test expectations are Apache-2.0 ([gold/README.md](gold/README.md)).
+- **Licence.** Apache-2.0 ([LICENSE](LICENSE)), the licence of the FlatBuffers code it
+  ports. Whose copyright our own code is has not been settled, so no copyright line is
+  written yet. The gold files and the ported test expectations are Google's, unchanged
+  ([gold/README.md](gold/README.md)); the Cinch library is a port and says so.
+- **Where it lives.** `origin` is the maintainers' private copy,
+  which is the backup. Nothing is public.
 
 ## Layout
 
