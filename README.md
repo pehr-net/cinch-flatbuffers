@@ -93,6 +93,18 @@ inline.
   `I64` bound needs cinch-arrow's 0013 on each (`upstream/compiler` with
   the maintainers' tooling, `upstream/stage3`), so the pinned, unpatched seed
   (the maintainers' runner alone) refuses it until those land.
+- **A port is measured against the libraries it competes with, Python's and Rust's, on Stage 3,
+  and each side calls the others directly** (Pehr, 2026-12-22). Stage 3 is the compiler
+  users install; the Python and Rust libraries are what a user would otherwise choose. One
+  C-ABI function per workload is implemented three times: in Cinch (`foreign export ccall`),
+  in the Rust library (an `extern "C"` function in a competitor crate) and in the Python
+  library (the same crate, embedding CPython through pyo3). A Cinch bench calls the Rust
+  and Python ones through `foreign import ccall`; a Rust bench and a Python bench (`ctypes`)
+  call the Cinch one, linked as a library with the caller supplying `main`. Each times all
+  three in one process on one clock and requires the same answer, so the comparison is
+  also a differential test. Stage 3 emits a `foreign export` as a plain C symbol, and a
+  module linked into C, or into a shared library Python loads, runs (2026-12-22, a
+  one-function probe); building a whole program as a library is the driver's next mode.
 - **A proof must not cost speed.** Every load in the shipped reader is proved in bounds
   already: Cinch's byte loads refuse to compile without bound evidence, and the branch that
   guards each load supplies it (a byte at a time, or a `u32` under one `I64` bound,
