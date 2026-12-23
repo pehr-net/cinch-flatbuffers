@@ -101,7 +101,15 @@ builder helpers and accessors), since this repository runs no code generator; ev
 makes is the runtime's own. The Python runtime is Ubuntu's `python3-flatbuffers` 23.5.26,
 older than the 26.12.11 this repository ports and the Rust crate runs.
 
-Main `e5cec2255` with cinch-arrow's Stage 3 patches 0001 to 0013, cincha at 8 cores, Python
+The newest run, rendered from the newest record in `bench/results/` by
+`uv run ../cinch-arrow/portbench/render.py .` after `runner --compare --stack girdwood`
+(cinch-arrow's portbench/README.md says what a record holds and how the intervals and tests
+are computed):
+
+<!-- portbench:begin -->
+<!-- portbench:end -->
+
+Earlier: main `e5cec2255` with cinch-arrow's Stage 3 patches 0001 to 0013, cincha at 8 cores, Python
 3.14; median of 7 rounds after one warm-up, the libraries interleaved:
 
 | workload | cinch-flatbuffers | Rust | Python |

@@ -1,35 +1,81 @@
 #!/usr/bin/env python3
-"""Run compare.cinch's executable and report each library's median per workload.
+"""Run compare.cinch's executable, report each library's median per workload, and write the record.
 
-The program times cinch-flatbuffers and Google's Rust runtime in its own process, each
-around one call per workload and round (compare.cinch). This runs it, drops its first round
-as warm-up, and prints every library's median time per workload and its ratio to
+The program times cinch-flatbuffers and Google's Rust and Python runtimes in its own process,
+each around one call per workload and round (compare.cinch). This runs it, drops its first
+round as warm-up, and prints every library's median time per workload and its ratio to
 cinch-flatbuffers'. The libraries must give the same answer, or the run fails.
 
-Reconnaissance: one machine, one shape of data (the example monster).
+With --record, it also writes the run's record (cinch-arrow's portbench/README.md): the
+context and every measured round of every library. bench/record.py is a copy of cinch-arrow's
+portbench/record.py; cinch-arrow's portbench/render.py makes the report and the README's speed
+section from the record.
 
-Usage: compare.py COMPARE_EXE
+Usage: compare.py COMPARE_EXE [--record PATH --machine NAME --compiler-tree DIR [--patches DIR]
+                               [--port-commit C] --opt N --lto KIND]
 """
 
+import argparse
 import statistics
 import subprocess
 import sys
+from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # python3 -I leaves the script's own directory off the path
+import record  # noqa: E402 - bench/record.py, beside this file
 OURS = "cinch-flatbuffers"
+WARMUP = 1
+# Which input each library's read trusts: cinch-flatbuffers proves every read in bounds, so it
+# reads any buffer safely; Rust reads unchecked (`root_unchecked`, `Table::get`) and Python
+# through its runtime's `Table`, as their generated code does once a buffer is trusted.
+INPUTS = {"read": {OURS: "verified", "flatbuffers-rs": "trusted", "flatbuffers-py": "trusted"}}
+
+
+def implementations():
+    return {
+        OURS: {"role": "cinch", "package": OURS, "version": None},
+        "flatbuffers-rs": {"role": "rust", "package": "flatbuffers",
+                           "version": record.crate_version(HERE.parent / "competitors" / "Cargo.lock", "flatbuffers"),
+                           "via": "competitors' C ABI (cmp_flatbuffers_rs_*)"},
+        "flatbuffers-py": {"role": "python", "package": "flatbuffers", "version": record.dist_version("flatbuffers"),
+                           "via": "competitors' C ABI, CPython embedded by pyo3; accessors written as flatc --python would"},
+    }
 
 
 def main():
-    exe = sys.argv[1]
-    out = subprocess.run([exe], capture_output=True, text=True, check=False)
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("exe")
+    ap.add_argument("--record", type=Path, help="write the run's record here")
+    ap.add_argument("--machine", help="the VM's name")
+    ap.add_argument("--compiler-tree", help="the Stage 3 tree compare.cinch was built with")
+    ap.add_argument("--patches", help="the directory of patches that tree was built with")
+    ap.add_argument("--port-commit", help="the port's commit, as the workstation read it")
+    ap.add_argument("--opt", type=int, default=2)
+    ap.add_argument("--lto", default="thin")
+    args = ap.parse_args()
+    if args.record:
+        ctx = record.context(
+            OURS, args.machine, args.exe, record.compiler(args.compiler_tree, args.patches),
+            {"opt": args.opt, "lto": args.lto, "driver": "cinch-project"}, implementations(), WARMUP,
+            "the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call",
+            port_commit=args.port_commit,
+            notes="read: 200,000 passes over the example monster, alternating its plain and size-prefixed "
+                  "buffers, the ones this library's builder wrote; the answer sums the fields read. build: "
+                  "20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the "
+                  "answer sums their lengths and every byte of one more of each kind.")
+    out = subprocess.run([args.exe], capture_output=True, text=True, check=False)
     if out.returncode:
-        sys.exit(f"{exe} exited {out.returncode}: {out.stderr.strip()[-400:]}")
-    times, answers, seen = {}, {}, set()
+        sys.exit(f"{args.exe} exited {out.returncode}: {out.stderr.strip()[-400:]}")
+    times, answers, counts, samples = {}, {}, {}, []
     for line in out.stdout.splitlines():
         workload, name, ns, answer = line.split()
         answers.setdefault(workload, set()).add(int(answer))
-        if (workload, name) in seen:  # the first round warms up
+        rnd = counts.get((workload, name), 0) - WARMUP
+        counts[(workload, name)] = rnd + WARMUP + 1
+        if rnd >= 0:  # the first round warms up
             times.setdefault(workload, {}).setdefault(name, []).append(int(ns) / 1e6)
-        seen.add((workload, name))
+            samples.append((workload, name, rnd, int(ns), int(answer)))
     wrong = {w: a for w, a in answers.items() if len(a) != 1}
     if wrong:
         sys.exit(f"the libraries disagree: {wrong}\n{out.stdout}")
@@ -39,6 +85,10 @@ def main():
         for name, ms in medians.items():
             ratio = ms / medians[OURS]
             print(f"{workload:9} {name:18} {ms:10.2f} {ratio:20.2f}  {next(iter(answers[workload]))}", flush=True)
+    if args.record:
+        rounds = max(counts.values()) - WARMUP
+        record.write(args.record, ctx, samples, rounds, INPUTS)
+        print(f"record: {args.record}", flush=True)
 
 
 if __name__ == "__main__":

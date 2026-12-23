@@ -39,7 +39,7 @@ foreign import ccall "cmp_flatbuffers_py_build" raw-py-build: I64 -> [IO] I64
 
 -- | The rounds run: the first warms the caches and the libraries' code.
 rounds-wanted: Nat
-rounds-wanted = 8
+rounds-wanted = 21
 
 read-passes: I64
 read-passes = 200000
