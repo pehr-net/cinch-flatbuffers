@@ -1,0 +1,31 @@
+# The library cinch-flatbuffers competes with, Google's Rust `flatbuffers` crate, running the
+# workloads this repository's benches run. Two uses, both built and run on the VM only:
+#
+# - the library, behind a C ABI that compare.cinch calls (src/lib.rs), built as a shared
+#   library: a Cinch program's runtime is itself a Rust static library, and two in one link
+#   both define Rust's allocator. The program finds it at run time through its rpath;
+# - the program `flatbuffers-competitors` (src/main.rs), the reader workload alone in its own
+#   process, which `the maintainers' runner --bench` times as `reference`.
+[package]
+name = "flatbuffers-competitors"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Standalone: this crate is not part of any enclosing workspace.
+[workspace]
+
+[lib]
+name = "flatbuffers_competitors"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Apache-2.0. Google's FlatBuffers runtime for Rust, the version this repository ports.
+flatbuffers = "26"
+
+# A panic must never unwind into Cinch, which cannot take one across the C ABI.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"

@@ -2,34 +2,11 @@
 -- load is proved in bounds by the branch that guards it (a byte, or a `u32` under one
 -- bound), answering 0 past the buffer's end. `bench-nat.cinch` runs the same workload on
 -- a reader whose positions are exact `Nat`; `runner --bench` times the two
--- together.
+-- together. The workload is bench/monster-pass.
 import data/core
 import flatbuffers/build
-import flatbuffers/read
+import bench/monster-pass
 import tests/read
-
-#[decreases(k)]
-inv-sum: Bytes -> I64 -> I64 -> I64 -> Nat -> I64
-inv-sum b p i acc k = if k == 0 then acc else inv-sum b p (wrapping-add-i64 i 1) (wrapping-add-i64 acc (read-u8 b (vector-elem p 1 i))) (k - 1)
-
--- | One pass over the example monster: hp and mana (mana absent, so its default), a
--- struct field, two vector-of-struct elements and the inventory's five bytes.
-work: Bytes -> Bool -> I64
-work b prefixed =
-  let m = if prefixed then size-prefixed-root-pos b else root-pos b in
-  let hp = get-signed b m (field-slot 2) 2 100 in
-  let mana = get-signed b m (field-slot 1) 2 150 in
-  let pos = field-pos b m (field-slot 0) in
-  let a = read-i16 b (wrapping-add-i64 pos 26) in
-  let inv = from-option 0 (get-ref b m (field-slot 5)) in
-  let t4 = from-option 0 (get-ref b m (field-slot 9)) in
-  let t = wrapping-add-i64 (read-i16 b (vector-elem t4 4 0)) (read-i16 b (vector-elem t4 4 1)) in
-  wrapping-add-i64 (wrapping-add-i64 hp mana) (wrapping-add-i64 (wrapping-add-i64 a t) (inv-sum b inv 0 0 5))
-
--- | `k` passes, alternating the plain and the size-prefixed buffer.
-#[decreases(k)]
-spin: Bytes -> Bytes -> Bool -> Nat -> I64 -> I64
-spin x y px k acc = if k == 0 then acc else spin y x (not px) (k - 1) (wrapping-add-i64 acc (work x px))
 
 -- | Exit 0 when 2M passes sum to 285 each.
 main: Int

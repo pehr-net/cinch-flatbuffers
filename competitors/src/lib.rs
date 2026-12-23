@@ -1,17 +1,30 @@
-//! The reader bench's workload through Google's Rust runtime: build the example monster
-//! twice (plain and size-prefixed), then read it 2M times, alternating, exactly as
-//! `bench-i64.cinch` does. Exit 0 only when every pass sums to 285.
+//! The workloads of cinch-flatbuffers' benches through Google's Rust runtime, the library
+//! this repository ports, and the C functions compare.cinch calls to time them beside its own.
 //!
-//! The reads are the crate's unchecked ones (`root_unchecked`, `Table::get`), what code
-//! `flatc` generates runs once a buffer is trusted or verified; verification is not timed.
-//! Cinch's reader instead checks every load against the buffer's end, so this is the floor
-//! a reader without per-load checks reaches.
+//! The example monster is built as `tests/read.cinch`'s `example-monster` builds it, call for
+//! call, and read as `bench/monster-pass.cinch`'s `work` reads it. The reads are the crate's
+//! unchecked ones (`root_unchecked`, `Table::get`), what code `flatc` generates runs once a
+//! buffer is trusted or verified; verification is not timed. Cinch's reader instead checks
+//! every load against the buffer's end, so this is the floor a reader without per-load checks
+//! reaches.
+//!
+//! Each workload is one C function with one contract, kept by compare.cinch's own side too:
+//!
+//! - [`cmp_flatbuffers_rs_read`]: `passes` reads of the plain and the size-prefixed monster,
+//!   alternating from the plain one, each pass summing hp, mana (absent, so its default),
+//!   `pos.test3.a`, the two `test4` elements' `a` and the five inventory bytes: 285 a pass.
+//!   The caller passes the bytes, so every library reads the same ones.
+//! - [`cmp_flatbuffers_rs_build`]: `builds` monsters, alternating from the plain one, each in a
+//!   new builder, summing their finished lengths; then one more of each kind, adding every byte
+//!   of both, so the sum depends on the bytes as well as their count.
+//!
+//! The crate is built with `panic = "abort"`, so nothing unwinds into the caller.
+use std::hint::black_box;
+
 use flatbuffers::{
     FlatBufferBuilder, Follow, ForwardsUOffset, Push, PushAlignment, Table, Vector, follow_cast_ref, root_unchecked,
     size_prefixed_root_unchecked,
 };
-use std::hint::black_box;
-use std::process::ExitCode;
 
 /// The schema's `Test` struct: `a: i16`, `b: i8`, one byte of padding, pushed aligned to 2.
 /// Byte-aligned, as `flatc` generates a struct; its push alignment is stated below.
@@ -78,9 +91,9 @@ const fn slot(n: u16) -> u16 {
     4 + 2 * n
 }
 
-/// `tests/read.cinch`'s `example-monster`, call for call.
-fn example_monster(prefixed: bool) -> Vec<u8> {
-    let mut b = FlatBufferBuilder::new();
+/// `tests/read.cinch`'s `example-monster`, call for call, into `b`; its bytes are then
+/// `b.finished_data()`.
+pub fn build_monster(b: &mut FlatBufferBuilder<'_>, prefixed: bool) {
     let fred = b.create_string("Fred");
     let t1 = b.start_table();
     b.push_slot_always(slot(3), fred);
@@ -106,6 +119,12 @@ fn example_monster(prefixed: bool) -> Vec<u8> {
     } else {
         b.finish(root, Some("MONS"));
     }
+}
+
+/// The example monster's bytes, in a builder of its own.
+pub fn example_monster(prefixed: bool) -> Vec<u8> {
+    let mut b = FlatBufferBuilder::new();
+    build_monster(&mut b, prefixed);
     b.finished_data().to_vec()
 }
 
@@ -116,7 +135,7 @@ fn i16_at(s: &[u8], at: usize) -> i64 {
 /// One pass: hp and mana (absent, so its default), a struct field, two vector-of-struct
 /// elements and the inventory's five bytes; 285.
 #[inline(never)]
-fn work(b: &[u8], prefixed: bool) -> i64 {
+pub fn work(b: &[u8], prefixed: bool) -> i64 {
     unsafe {
         let t: Table = if prefixed { size_prefixed_root_unchecked::<Table>(b) } else { root_unchecked::<Table>(b) };
         let hp = t.get::<i16>(slot(2), Some(100)).unwrap_or(0) as i64;
@@ -130,13 +149,55 @@ fn work(b: &[u8], prefixed: bool) -> i64 {
     }
 }
 
-fn main() -> ExitCode {
-    let (x, y) = (example_monster(false), example_monster(true));
-    let (mut a, mut b, mut prefixed, mut acc) = (&x, &y, false, 0i64);
-    for _ in 0..2_000_000 {
-        acc += work(black_box(a), black_box(prefixed));
+
+/// The sum of `passes` passes of [`work`], alternating `x` (plain) and `y` (size-prefixed).
+pub fn read_passes(x: &[u8], y: &[u8], passes: i64) -> i64 {
+    let (mut a, mut b, mut prefixed, mut acc) = (x, y, false, 0i64);
+    for _ in 0..passes {
+        acc = acc.wrapping_add(work(black_box(a), black_box(prefixed)));
         std::mem::swap(&mut a, &mut b);
         prefixed = !prefixed;
     }
-    if acc == 570_000_000 { ExitCode::SUCCESS } else { ExitCode::from(1) }
+    acc
+}
+
+/// The build workload's answer, as the module documentation states it.
+pub fn build_passes(builds: i64) -> i64 {
+    let mut acc = 0i64;
+    let mut prefixed = false;
+    for _ in 0..builds {
+        let mut b = FlatBufferBuilder::new();
+        build_monster(&mut b, prefixed);
+        acc = acc.wrapping_add(black_box(b.finished_data()).len() as i64);
+        prefixed = !prefixed;
+    }
+    for prefixed in [false, true] {
+        let mut b = FlatBufferBuilder::new();
+        build_monster(&mut b, prefixed);
+        acc = b.finished_data().iter().fold(acc, |s, &v| s.wrapping_add(v as i64));
+    }
+    acc
+}
+
+/// The `len` bytes at `p`, or an empty slice for a null or negative one.
+///
+/// # Safety
+/// The caller passes `len` readable bytes at `p`, held for the call.
+unsafe fn bytes_arg<'a>(p: *const u8, len: i64) -> &'a [u8] {
+    if p.is_null() || len <= 0 { &[] } else { unsafe { std::slice::from_raw_parts(p, len as usize) } }
+}
+
+/// The read workload over the caller's two buffers, plain (`x`) and size-prefixed (`y`).
+/// The buffers are read unchecked, as the module says: the caller passes well-formed ones.
+#[unsafe(no_mangle)]
+pub extern "C" fn cmp_flatbuffers_rs_read(x: *const u8, x_len: i64, y: *const u8, y_len: i64, passes: i64) -> i64 {
+    // SAFETY: the caller holds both buffers for the call.
+    let (x, y) = unsafe { (bytes_arg(x, x_len), bytes_arg(y, y_len)) };
+    read_passes(x, y, passes)
+}
+
+/// The build workload, `builds` monsters.
+#[unsafe(no_mangle)]
+pub extern "C" fn cmp_flatbuffers_rs_build(builds: i64) -> i64 {
+    build_passes(builds)
 }

@@ -1,0 +1,33 @@
+-- | The reader workload on the reader as shipped (flatbuffers/read): one pass over the
+-- example monster reads hp and mana (mana absent, so its default), a struct field, two
+-- vector-of-struct elements and the inventory's five bytes, 285 in all. `bench-i64.cinch`
+-- times 2M passes in a process of their own; `compare.cinch` times them beside Google's
+-- Rust runtime, which runs the same passes (competitors/src/lib.rs).
+import data/core
+import flatbuffers/build
+import flatbuffers/read
+
+export work, spin
+
+#[decreases(k)]
+inv-sum: Bytes -> I64 -> I64 -> I64 -> Nat -> I64
+inv-sum b p i acc k = if k == 0 then acc else inv-sum b p (wrapping-add-i64 i 1) (wrapping-add-i64 acc (read-u8 b (vector-elem p 1 i))) (k - 1)
+
+-- | One pass over the example monster, plain or size-prefixed: 285.
+work: Bytes -> Bool -> I64
+work b prefixed =
+  let m = if prefixed then size-prefixed-root-pos b else root-pos b in
+  let hp = get-signed b m (field-slot 2) 2 100 in
+  let mana = get-signed b m (field-slot 1) 2 150 in
+  let pos = field-pos b m (field-slot 0) in
+  let a = read-i16 b (wrapping-add-i64 pos 26) in
+  let inv = from-option 0 (get-ref b m (field-slot 5)) in
+  let t4 = from-option 0 (get-ref b m (field-slot 9)) in
+  let t = wrapping-add-i64 (read-i16 b (vector-elem t4 4 0)) (read-i16 b (vector-elem t4 4 1)) in
+  wrapping-add-i64 (wrapping-add-i64 hp mana) (wrapping-add-i64 (wrapping-add-i64 a t) (inv-sum b inv 0 0 5))
+
+-- | The sum of `k` passes, alternating the plain buffer `x` and the size-prefixed `y`;
+-- `px` says whether `x` is the size-prefixed one.
+#[decreases(k)]
+spin: Bytes -> Bytes -> Bool -> Nat -> I64 -> I64
+spin x y px k acc = if k == 0 then acc else spin y x (not px) (k - 1) (wrapping-add-i64 acc (work x px))
