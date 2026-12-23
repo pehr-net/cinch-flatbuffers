@@ -1,3 +1,4 @@
+# Copied unchanged from cinch-arrow portbench/record.py at 34faaf546; copy it again rather than edit it here.
 """The results record a Cinch port's bench run writes on the VM (portbench/README.md).
 
 Standard library only, since it runs in the VM's build sandbox beside the port's compare.py.
