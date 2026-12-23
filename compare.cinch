@@ -1,21 +1,24 @@
--- | cinch-flatbuffers against Google's Rust runtime, the library it ports, in one process.
--- The Rust side is `competitors/`, a C-ABI library this program links. Built on Stage 3
--- and run by `runner --compare`.
+-- | cinch-flatbuffers against the libraries it competes with, in one process: Google's Rust
+-- runtime, the library it ports, and Google's Python runtime, through CPython embedded by
+-- `competitors/`, a C-ABI library this program links. Built on Stage 3 and run by
+-- `runner --compare`.
 --
 -- Two workloads, each a call per library per round, timed by the runtime's monotonic clock
 -- around that one call, so neither library pays process start-up:
 --
 --   read   read-passes passes over the example monster, alternating its plain and its
---          size-prefixed buffer (bench/monster-pass), 285 a pass. Both libraries read the
+--          size-prefixed buffer (bench/monster-pass), 285 a pass. Every library reads the
 --          same two buffers, the ones this library's builder wrote.
 --   build  build-count monsters, alternating plain and size-prefixed, each in a new
 --          builder, summing their finished lengths; then one more of each, adding every
 --          byte of both (tests/read's `example-monster`).
 --
 -- Prints one line per workload, library and round: workload, library, nanoseconds, answer.
--- The rounds interleave the libraries, so a disturbance on the machine reaches both.
+-- The rounds interleave the libraries, so a disturbance on the machine reaches all three.
+-- CPython starts and imports the Python runtime before the first round.
 --
--- Exit status: 0 done; 2 this library's builder failed. A library that fails prints its
+-- Exit status: 0 done; 2 this library's builder failed; 3 the Python runtime could not be
+-- imported. A library that fails prints its
 -- answer as the most negative I64.
 
 import bench/monster-pass
@@ -30,16 +33,19 @@ import tests/read (example-monster)
 foreign import ccall "cinch_clock_monotonic_ns" now-ns: [IO] I64
 foreign import ccall "cmp_flatbuffers_rs_read" raw-rs-read: I64 -> I64 -> I64 -> I64 -> I64 -> [IO] I64
 foreign import ccall "cmp_flatbuffers_rs_build" raw-rs-build: I64 -> [IO] I64
+foreign import ccall "cmp_python_start" python-start: [IO] I64
+foreign import ccall "cmp_flatbuffers_py_read" raw-py-read: I64 -> I64 -> I64 -> I64 -> I64 -> [IO] I64
+foreign import ccall "cmp_flatbuffers_py_build" raw-py-build: I64 -> [IO] I64
 
 -- | The rounds run: the first warms the caches and the libraries' code.
 rounds-wanted: Nat
 rounds-wanted = 8
 
 read-passes: I64
-read-passes = 2000000
+read-passes = 200000
 
 build-count: I64
-build-count = 200000
+build-count = 20000
 
 failed: I64
 failed = wrapping-sub-i64 (wrapping-sub-i64 0 9223372036854775807) 1
@@ -68,7 +74,7 @@ builds px k acc = if k == 0 then acc else case finished-data (example-monster px
 cinch-build: Unit -> I64
 cinch-build _ = add-bytes True (add-bytes False (builds False (nat-of build-count) 0))
 
--- | The Rust side of each workload. One function per foreign import: Stage 3 calls one only
+-- | The Rust and Python sides of each workload. One function per foreign import: Stage 3 calls one only
 -- where it is named, with every argument, never as a value passed along. The buffers'
 -- lengths are read after the call, so the bytes outlive it.
 rs-read: Bytes -> Bytes -> [IO] I64
@@ -79,11 +85,23 @@ rs-read x y = do
 rs-build: Unit -> [IO] I64
 rs-build _ = raw-rs-build build-count
 
+py-read: Bytes -> Bytes -> [IO] I64
+py-read x y = do
+  r <- raw-py-read (bytes-data x) (bytes-len-i64 x) (bytes-data y) (bytes-len-i64 y) read-passes
+  if 0 <= wrapping-add-i64 (bytes-len-i64 x) (bytes-len-i64 y) then r else failed
+
+py-build: Unit -> [IO] I64
+py-build _ = raw-py-build build-count
+
 one: String -> String -> Bytes -> Bytes -> [IO] I64
 one workload name x y =
   if workload == "read" then
-    (if name == "cinch-flatbuffers" then spin x y False (nat-of read-passes) 0 else rs-read x y)
-  else (if name == "cinch-flatbuffers" then cinch-build () else rs-build ())
+    (if name == "cinch-flatbuffers" then spin x y False (nat-of read-passes) 0
+      else if name == "flatbuffers-rs" then rs-read x y
+      else py-read x y)
+  else (if name == "cinch-flatbuffers" then cinch-build ()
+      else if name == "flatbuffers-rs" then rs-build ()
+      else py-build ())
 
 timed: String -> String -> Bytes -> Bytes -> [IO] Unit
 timed workload name x y = do
@@ -98,8 +116,10 @@ rounds k x y =
     else do
       _ <- timed "read" "cinch-flatbuffers" x y
       _ <- timed "read" "flatbuffers-rs" x y
+      _ <- timed "read" "flatbuffers-py" x y
       _ <- timed "build" "cinch-flatbuffers" x y
       _ <- timed "build" "flatbuffers-rs" x y
+      _ <- timed "build" "flatbuffers-py" x y
       rounds (k - 1) x y
 
 main: [IO] Int
@@ -107,4 +127,6 @@ main = case finished-data (example-monster False) of
   Err _ -> 2
   Ok x -> case finished-data (example-monster True) of
     Err _ -> 2
-    Ok y -> rounds rounds-wanted x y
+    Ok y -> do
+      started <- python-start
+      if eq-i64 started 0 then rounds rounds-wanted x y else 3

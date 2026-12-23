@@ -1,5 +1,6 @@
-# The library cinch-flatbuffers competes with, Google's Rust `flatbuffers` crate, running the
-# workloads this repository's benches run. Two uses, both built and run on the VM only:
+# The libraries cinch-flatbuffers competes with, Google's Rust `flatbuffers` crate and its
+# Python runtime (through an embedded CPython), running the workloads this repository's
+# benches run. Two uses, both built and run on the VM only:
 #
 # - the library, behind a C ABI that compare.cinch calls (src/lib.rs), built as a shared
 #   library: a Cinch program's runtime is itself a Rust static library, and two in one link
@@ -22,6 +23,9 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 # Apache-2.0. Google's FlatBuffers runtime for Rust, the version this repository ports.
 flatbuffers = "26"
+# MIT OR Apache-2.0. CPython, embedded, to call Python's flatbuffers runtime in the same
+# process. A binding over C, since CPython is C: there is no Rust-native Python to call it from.
+pyo3 = { version = "0.30.1", features = ["auto-initialize"] }
 
 # A panic must never unwind into Cinch, which cannot take one across the C ABI.
 [profile.dev]

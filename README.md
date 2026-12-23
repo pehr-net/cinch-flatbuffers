@@ -73,43 +73,50 @@ inline.
 
 ## Speed
 
-cinch-flatbuffers is timed against Google's Rust runtime, the library it ports, inside one
-Cinch process (`compare.cinch`, built on cinch-arrow's patched Stage 3 at `--opt 2`). The
-Rust crate is `competitors/`, a shared library the program links and calls through
-`foreign import ccall`; each library is timed by the runtime's monotonic clock around one
-call per workload, and both must give the same answer:
+cinch-flatbuffers is timed against the libraries it competes with inside one Cinch process
+(`compare.cinch`, built on cinch-arrow's patched Stage 3 at `--opt 2`): Google's Rust
+runtime, the library it ports, and Google's Python runtime, through CPython embedded in the
+same process. Both are reached through `competitors/`, a shared library the program links
+and calls through `foreign import ccall`. Each library is timed by the runtime's monotonic
+clock around one call per workload, and all three must give the same answer:
 
 ```
 runner --compare
 ```
 
-- **read**: 2M passes over the example monster, alternating its plain and size-prefixed
+- **read**: 200,000 passes over the example monster, alternating its plain and size-prefixed
   buffers, each pass reading hp, mana (its default), a struct field, two vector-of-struct
-  elements and five inventory bytes (`bench/monster-pass.cinch`). Both libraries read the
-  same bytes, the ones this library's builder wrote; the Rust side reads them unchecked
-  (`root_unchecked`, `Table::get`), as code `flatc` generates does once a buffer is trusted.
-- **build**: 200,000 example monsters, alternating plain and size-prefixed, each in a new
+  elements and five inventory bytes (`bench/monster-pass.cinch`). Every library reads the
+  same bytes, the ones this library's builder wrote. Rust reads them unchecked
+  (`root_unchecked`, `Table::get`), as code `flatc` generates does once a buffer is trusted;
+  Python reads them through its runtime's `Table`, as its generated accessors do.
+- **build**: 20,000 example monsters, alternating plain and size-prefixed, each in a new
   builder, summing their lengths, then every byte of one more of each kind (`example-monster`
-  in `tests/read.cinch`, `build_monster` in `competitors/src/lib.rs`, call for call).
+  in `tests/read.cinch`; `build_monster` and `example_monster` in `competitors/src/lib.rs`,
+  call for call).
 
-Main `e5cec2255` with cinch-arrow's Stage 3 patches, 2026-12-22, cincha at 8 cores; median
-of 7 rounds after one warm-up, the libraries interleaved; Rust `flatbuffers` 26.12.11:
+Python's side writes out by hand what `flatc --python` would generate for Monster (its
+builder helpers and accessors), since this repository runs no code generator; every call it
+makes is the runtime's own. The Python runtime is Ubuntu's `python3-flatbuffers` 23.5.26,
+older than the 26.12.11 this repository ports and the Rust crate runs.
 
-| workload | cinch-flatbuffers | flatbuffers (Rust) | Rust / cinch |
+Main `e5cec2255` with cinch-arrow's Stage 3 patches, 2026-12-22, cincha at 8 cores, Python
+3.14; median of 7 rounds after one warm-up, the libraries interleaved:
+
+| workload | cinch-flatbuffers | Rust | Python |
 | --- | --- | --- | --- |
-| read | 55.2 ms | 26.6 ms | 0.48 |
-| build | 1934 ms | 50.3 ms | 0.026 |
+| read | 5.41 ms | 1.78 ms | 1773 ms |
+| build | 184 ms | 5.41 ms | 1059 ms |
 
-The read workload takes cinch-flatbuffers 55 ms and the Rust crate 27 ms, so Rust is about
-twice as fast while Cinch checks every load against the buffer's end. The build workload
-takes 1934 ms against 50 ms, 38 times slower: about 9.7 microseconds a monster against 250
-nanoseconds. A second run gave 57.5 and 27.8 ms, 2016 and 52.4 ms. Both libraries agree on
-every answer (570,000,000 for read, 43,208,702 for build), so the builders also wrote the
-same number of bytes, and the same bytes summed. Reconnaissance: one machine, one message
-shape, nothing chosen on it yet; what it points at is the builder as the first place
-speed work would go, its cost not yet profiled. Python's
-flatbuffers runtime is not yet in the comparison: Ubuntu's `python3-flatbuffers` is not
-installed on the VM.
+As ratios to cinch-flatbuffers: read, Rust 0.33 and Python 328; build, Rust 0.029 and
+Python 5.75. A second run gave 5.43, 1.78 and 1797 ms for read, and 187, 5.55 and 1080 ms for
+build. So Rust reads about three times as fast while Cinch checks every load against the
+buffer's end, and builds about 34 times as fast; Cinch reads over 300 times as fast as Python
+and builds almost 6 times as fast. All three agree on every answer (57,000,000 for read,
+4,328,702 for build), so the three builders also wrote the same number of bytes and the same
+bytes summed. Reconnaissance: one machine, one message shape, nothing chosen on it yet; what
+it points at is the builder as the first place speed work would go, its cost not yet
+profiled.
 
 ## Working here
 
@@ -207,7 +214,7 @@ installed on the VM.
 | `tests/` | The ported suite, one module per Rust test group, and `check` (outcomes, comparisons) |
 | `main.cinch` | Runs every test module. At the root, because the module root is the entry file's directory |
 | `gold/` | Buffers the C++ and Python builders wrote, and their schema |
-| `competitors/` | The benches' workloads with the Rust `flatbuffers` crate, as a shared library `compare.cinch` calls and as the reader bench's `reference` program; built on the VM only |
-| `compare.cinch`, `bench/compare.py` | Both libraries timed in one Stage 3 process, and the medians ("Speed") |
+| `competitors/` | The benches' workloads with the Rust `flatbuffers` crate and the Python runtime, as a shared library `compare.cinch` calls and as the reader bench's `reference` program; built on the VM only |
+| `compare.cinch`, `bench/compare.py` | The three libraries timed in one Stage 3 process, and the medians ("Speed") |
 | `bench/` | The reader workload (`monster-pass`), the `Nat`-position reader, and `compare.py` |
 | `scratch/` | A run's leavings, ignored by git |
