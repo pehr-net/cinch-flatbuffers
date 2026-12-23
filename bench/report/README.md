@@ -22,18 +22,20 @@ Every bench record in [bench/results/](../results/), newest first, rendered by p
 
 ![cinch-flatbuffers, 2026-12-23 on chatg](./2026-12-23T1321-chatg.svg)
 
-Milliseconds per call, median (95% interval):
+Milliseconds per call, median of the rounds:
 
 | case | cinch-flatbuffers | flatbuffers-rs | flatbuffers-py |
 |---|---|---|---|
-| read | 2.81 (2.80 to 2.82) | 1.67 (1.67 to 1.68) | 1477 (1466 to 1503) |
-| build | 68.3 (68.1 to 68.4) | 5.61 (5.55 to 5.82) | 1017 (1015 to 1018) |
+| read | 2.81 | 1.67 | 1477 |
+| build | 68.3 | 5.61 | 1017 |
 
-Cinch's time over each other implementation's, paired by round (95% interval), whether Cinch is faster, slower or the same, and Wilcoxon's signed-rank p; below 1, Cinch is faster:
+Cinch's time over each other implementation's, the median of the rounds paired; below 1, Cinch is faster:
 
 | case | Cinch / flatbuffers-rs | Cinch / flatbuffers-py |
 |---|---|---|
-| read | 1.68 (1.68 to 1.68), slower, p < 0.001 | 0.00188 (0.00187 to 0.00191), faster, p < 0.001 |
-| build | 12.1 (11.7 to 12.3), slower, p < 0.001 | 0.0671 (0.0668 to 0.0673), faster, p < 0.001 |
+| read | 1.68 | 0.00188 |
+| build | 12.1 | 0.0671 |
+
+Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the rounds paired, and the 95% interval excludes 1).
 
 Not like for like: in read, Cinch reads verified input and flatbuffers-py trusted; in read, Cinch reads verified input and flatbuffers-rs trusted.

@@ -111,21 +111,23 @@ are computed):
 
 **Preliminary.** These figures are the wall-clock time of one call on a shared VM (chatg, load 2.4, 3.4, 2.8 at the start of the run; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call), and have not been reviewed for integrity.
 
-2026-12-23 on chatg: chatg, 12 cores (Intel(R) Core(TM) Ultra X7 358H), kernel 7.0.0-56-generic, load 2.4, 3.4, 2.8 at the start; Cinch Stage 3 at upstream `e5cec2255` (2026-12-22), with 13 patches of ours (0001 to 0004, 0006 to 0009, 0011 to 0013, 0015, 0036); `--opt 2`, LTO thin. Median of 20 rounds after a warm-up, milliseconds (95% interval). Every implementation gave the same answer. The full report, with every run so far: [bench/report/](bench/report/README.md).
+2026-12-23 on chatg: chatg, 12 cores (Intel(R) Core(TM) Ultra X7 358H), kernel 7.0.0-56-generic, load 2.4, 3.4, 2.8 at the start; Cinch Stage 3 at upstream `e5cec2255` (2026-12-22), with 13 patches of ours (0001 to 0004, 0006 to 0009, 0011 to 0013, 0015, 0036); `--opt 2`, LTO thin. Median of 20 rounds after a warm-up, milliseconds; the chart shows every round and each median's 95% interval. Every implementation gave the same answer. The full report, with every run so far: [bench/report/](bench/report/README.md).
 
 ![cinch-flatbuffers, 2026-12-23 on chatg](bench/report/2026-12-23T1321-chatg.svg)
 
 | case | cinch-flatbuffers | flatbuffers-rs | flatbuffers-py |
 |---|---|---|---|
-| read | 2.81 (2.80 to 2.82) | 1.67 (1.67 to 1.68) | 1477 (1466 to 1503) |
-| build | 68.3 (68.1 to 68.4) | 5.61 (5.55 to 5.82) | 1017 (1015 to 1018) |
+| read | 2.81 | 1.67 | 1477 |
+| build | 68.3 | 5.61 | 1017 |
 
-Cinch's time over each other implementation's, paired by round (95% interval); below 1, Cinch is faster:
+Cinch's time over each other implementation's, the median of the rounds paired; below 1, Cinch is faster:
 
 | case | Cinch / flatbuffers-rs | Cinch / flatbuffers-py |
 |---|---|---|
-| read | 1.68 (1.68 to 1.68), slower, p < 0.001 | 0.00188 (0.00187 to 0.00191), faster, p < 0.001 |
-| build | 12.1 (11.7 to 12.3), slower, p < 0.001 | 0.0671 (0.0668 to 0.0673), faster, p < 0.001 |
+| read | 1.68 | 0.00188 |
+| build | 12.1 | 0.0671 |
+
+Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the rounds paired, and the 95% interval excludes 1).
 
 Not like for like: in read, Cinch reads verified input and flatbuffers-py trusted; in read, Cinch reads verified input and flatbuffers-rs trusted.
 <!-- portbench:end -->
