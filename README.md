@@ -86,7 +86,7 @@ of the program, each of 21 rounds with one warm-up, timed only on chatg while it
 are paused:
 
 ```
-runner --compare --stack girdwood
+python3 ../cinch-ports/run.py compare --target girdwood
 ```
 
 `--launches N` and `--rounds N` make a shorter trial, whose record stays preliminary.
@@ -120,7 +120,7 @@ looping inside Python took about two thirds of the time of the same calls made o
 through the route.
 
 The newest run, rendered from the newest record in `bench/results/` by
-`uv run ../cinch-ports/portbench/render.py .` after `runner --compare --stack girdwood`
+`uv run ../cinch-ports/portbench/render.py .` after `python3 ../cinch-ports/run.py compare --target girdwood`
 (portbench/README.md says what a record holds and how the intervals and tests
 are computed):
 
@@ -180,26 +180,29 @@ buffer each pass; that figure also carries one route call per pass.
 
 ## Working here
 
-- **Cinch runs only on the VM.** `cincha.test`, which the maintainers' tooling builds and
-  owns, contains Cinch, its compiler and anything they do. This repository never installs,
-  builds or runs Cinch on the workstation; the maintainers' runner ships the files the runner's configuration
-  names to the VM over ssh and runs `cinch` there in the maintainers' sandbox (no
-  network, writes only its build and work directories).
+- **Cinch never runs on the workstation.** This repository is a Cinch Port made with the
+  [cinch-ports](https://github.com/pehr-net/cinch-ports) kit: its steps are the scripts in
+  `steps/`, declared in `port.json`, and the kit's `run.py`, with a cinch-ports checkout beside
+  this one, ships the files `port.json` names to the machine your runner sets aside and runs
+  each step there in the runner's sandbox (build: no network; fetch: no private network, runs
+  nothing it downloads). The kit's README, "Runners", says what a runner is and how to
+  configure one; name yours in `CINCH_PORTS_RUNNER`.
 
   ```
-  runner --patched            # the test suite on the patched seed
-  runner --patched --opt-level 2   # the same, optimised
-  runner -- check main.cinch  # any cinch command, in the shipped tree
-  runner --stage3             # the suite on the patched Stage 3, at --opt 2
-  runner --stage3 --opt-level 0    # the same, unoptimised
+  python3 ../cinch-ports/run.py --list               # the steps
+  python3 ../cinch-ports/run.py test                 # the test suite on the seed compiler
+  python3 ../cinch-ports/run.py test -- --opt-level 2   # the same, optimised
+  python3 ../cinch-ports/run.py cinch -- check main.cinch   # any cinch command, in the shipped tree
+  python3 ../cinch-ports/run.py stage3               # the suite built by Stage 3, at --opt 2
+  python3 ../cinch-ports/run.py stage3 -- 0          # the same, unoptimised
   ```
 
-- **The code compiles on both compilers**, the Rust seed (`--patched`) and Stage 3
-  (`--stage3`). A form one of them refuses waits until a patch to each compiler admits it
+- **The code compiles on both compilers**, the Rust seed (`test`) and Stage 3
+  (`stage3`). A form one of them refuses waits until a patch to each compiler admits it
   (the Cinch Patch Series' `README.md`, "Rules for a compiler patch"). The `u32` load's
-  `I64` bound needs the series' 0013 on each (`compiler/` with
-  the maintainers' tooling, `stage3/`), so the pinned, unpatched seed
-  (the maintainers' runner alone) refuses it until those land.
+  `I64` bound needs the series' 0013 on each (its `compiler/` and `stage3/` patches), so a
+  runner's `CINCH` must be the seed with the series' compiler patches: the pinned, unpatched
+  seed refuses it until those land.
 - **A port is measured against the libraries it competes with, Python's and Rust's, on Stage 3,
   and each side calls the others directly** (Pehr, 2026-12-22). Stage 3 is the compiler
   users install; the Python and Rust libraries are what a user would otherwise choose. One
@@ -224,10 +227,9 @@ buffer each pass; that figure also carries one route call per pass.
   `README.md`, "Rules for a compiler patch").
 
   ```
-  runner --bench              # both and the Rust reference, 5 rounds, medians
-  runner --bench --patched    # with the patched seed
-  runner --bench --stage3     # with the patched Stage 3
-  runner --fetch              # competitors/' and routes/crates' crates, once, for offline builds
+  python3 ../cinch-ports/run.py fetch          # competitors/' and routes/crates' crates, once, for offline builds
+  python3 ../cinch-ports/run.py bench          # both and the Rust reference, 5 rounds, medians, on the seed
+  python3 ../cinch-ports/run.py bench-stage3   # the same, built by Stage 3
   ```
 
   The reference is the same workload written with the Rust `flatbuffers` crate (26.12.11,
@@ -265,9 +267,7 @@ buffer each pass; that figure also carries one route call per pass.
 - **Licence.** Apache-2.0 ([LICENSE](LICENSE)), the licence of the FlatBuffers code it
   ports. Our own code is copyright 2026 Pehr Anderson. The gold files and the ported test expectations are Google's, unchanged
   ([gold/README.md](gold/README.md)); the Cinch library is a port and says so.
-- **Where it lives.** `origin` is the maintainers' private copy,
-  which is the backup; `github` is the public copy,
-  `https://github.com/pehr-net/cinch-flatbuffers`.
+- **Where it lives.** The public copy is `https://github.com/pehr-net/cinch-flatbuffers`.
 
 ## Layout
 
@@ -280,5 +280,6 @@ buffer each pass; that figure also carries one route call per pass.
 | `competitors/` | The Rust `flatbuffers` crate's side of the benches: the functions the `crates` route calls, and the reader bench's `reference` program; built on the VM only |
 | `compare.cinch`, `bench/compare.py`, `bench/routes.cinch` | Every library timed in one Stage 3 process, the medians ("Speed"), and the route calls that reach Rust and Python |
 | `routes/crates/` | The routes' bridge configuration (cinch-bindings' project/README.md, "Calling Rust and Python"), locked |
-| `bench/` | The reader workload (`monster-pass`), the `Nat`-position reader, and `compare.py` |
+| `bench/` | The reader workload (`monster-pass`), the `Nat`-position reader, `compare.py`, and `medians.py` (the reader benches' medians) |
+| `port.json`, `steps/` | What ships to the runner's machine and the steps run there (the porting driver's README, "port.json") |
 | `scratch/` | A run's leavings, ignored by git |

@@ -1,0 +1,23 @@
+{
+ "port": "cinch-flatbuffers",
+ "ship": ["port.json", "upstream.json", "main.cinch", "bench-i64.cinch", "bench-build.cinch", "bench-nat.cinch",
+          "compare.cinch", "steps", "bench", "flatbuffers", "tests", "gold",
+          "competitors/Cargo.toml", "competitors/Cargo.lock", "competitors/src"],
+ "steps": {
+  "test": {"help": "the test suite on the seed compiler (cinch run main.cinch); arguments added, such as --opt-level 2",
+           "sandbox": "build", "script": "steps/test.sh"},
+  "cinch": {"help": "any cinch command in the tree, on the seed compiler, given after --",
+            "sandbox": "build", "script": "steps/cinch.sh"},
+  "stage3": {"help": "the test suite built by Stage 3 and run; argument: the optimisation level (2)",
+             "sandbox": "build", "script": "steps/stage3.sh"},
+  "fetch": {"help": "download the crates competitors/Cargo.lock names, running none of them",
+            "sandbox": "fetch", "script": "steps/fetch.sh"},
+  "bench": {"help": "time the I64- and Nat-position readers and the Rust reference, built by the seed compiler",
+            "sandbox": "build", "script": "steps/bench.sh", "args": ["seed"]},
+  "bench-stage3": {"help": "the same benches built by Stage 3",
+                   "sandbox": "build", "script": "steps/bench.sh", "args": ["stage3"]},
+  "compare": {"help": "this library against Google's Rust and Python runtimes in one process; the record into bench/results/",
+              "sandbox": "build", "script": "steps/compare.sh",
+              "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]}
+ }
+}
