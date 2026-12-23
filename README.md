@@ -122,7 +122,7 @@ call takes its arguments owned, so a caller retains the builder before a call an
 its own reference when the let chain ends, and a builder threaded through a chain of calls
 is retained and released once per call. A builder that each call consumes (`data %1`)
 would take that away; it compiles on both compilers but Stage 3 frees a cell its caller
-still holds (cinch-arrow `upstream/stage3/0014`), and with that fixed the retains are
+still holds (cinch-arrow `upstream/stage3/0015`), and with that fixed the retains are
 still there until Stage 3 moves a last use rather than copying it. The read gap is what
 is left of bounds checking: every load is proved in bounds by a branch, and Rust's
 generated code reads unchecked.
