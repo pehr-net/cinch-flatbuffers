@@ -79,12 +79,17 @@ cinch-flatbuffers is timed against the libraries it competes with inside one Cin
 runtime, the library it ports, and Google's Python runtime, through CPython embedded in the
 same process. The program calls both the way a Rust or Python program calls this library,
 through cinch-bindings' `crates` and `pypi` routes (`bench/routes.cinch`, `routes/crates`).
-Each library is timed by the runtime's monotonic clock around one call per workload, and all
-must give the same answer:
+Each library is timed around one call per workload by portbench's clocks (wall, thread CPU and
+process CPU time, `competitors/src/clocks.rs`), and all must give the same answer. A record
+follows portbench's method `portbench/1` (its portbench/README.md, "Integrity"): 10 launches
+of the program, each of 21 rounds with one warm-up, timed only on chatg while its other builds
+are paused:
 
 ```
-runner --compare
+runner --compare --stack girdwood
 ```
+
+`--launches N` and `--rounds N` make a shorter trial, whose record stays preliminary.
 
 - **read**: 200,000 passes over the example monster, alternating its plain and size-prefixed
   buffers, each pass reading hp, mana (its default), a struct field, two vector-of-struct
@@ -115,7 +120,7 @@ looping inside Python took about two thirds of the time of the same calls made o
 through the route.
 
 The newest run, rendered from the newest record in `bench/results/` by
-`uv run ../cinch-ports/portbench/render.py .` after `runner --compare`
+`uv run ../cinch-ports/portbench/render.py .` after `runner --compare --stack girdwood`
 (portbench/README.md says what a record holds and how the intervals and tests
 are computed):
 

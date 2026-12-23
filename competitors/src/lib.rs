@@ -12,6 +12,9 @@
 //! call, and read as `bench/monster-pass.cinch`'s `work` reads it: hp, mana (absent, so its
 //! default), `pos.test3.a`, the two `test4` elements' `a` and the five inventory bytes, 285 a
 //! pass.
+// The clocks compare.cinch reads around each call: wall, thread CPU, process CPU, the CPU.
+pub mod clocks;
+
 use std::hint::black_box;
 
 use flatbuffers::{
