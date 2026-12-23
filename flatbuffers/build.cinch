@@ -142,39 +142,34 @@ same-bytes b p q k = if k == 0 then True
 
 -- The builder ---------------------------------------------------------------
 
--- | A field written into the table under construction: its vtable byte
--- offset and the revloc of its value.
-data FieldLoc = { fslot: I64, fat: I64 }
+-- | The fields written into the table under construction, newest first: each
+-- one's vtable byte offset and the revloc of its value.
+data Fields
+  | NoField: Fields
+  | Field: I64 -> I64 -> Fields -> Fields
+
+-- | Revlocs, newest first: the vtables written, or the shared strings.
+data Revs
+  | NoRev: Revs
+  | Rev: I64 -> Revs -> Revs
 
 data Builder = {
   bbuf: Bytes,
   bhead: I64,
   balign: I64,
-  bfields: List FieldLoc,
-  bvtables: List I64,
+  bfields: Fields,
+  bvtables: Revs,
   bnested: Bool,
   bfinished: Bool,
   bforce: Bool,
-  bstrings: List I64,
+  bstrings: Revs,
   berr: Option FbError,
 }
 
-mk: Bytes -> I64 -> I64 -> List FieldLoc -> List I64 -> Bool -> Bool -> Bool -> List I64 -> Option FbError -> Builder
+mk: Bytes -> I64 -> I64 -> Fields -> Revs -> Bool -> Bool -> Bool -> Revs -> Option FbError -> Builder
 mk buf head al fs vts nested fin force strs err = Builder {
   bbuf = buf, bhead = head, balign = al, bfields = fs, bvtables = vts,
   bnested = nested, bfinished = fin, bforce = force, bstrings = strs, berr = err }
-
-set-head: Builder -> I64 -> Builder
-set-head b h = mk b.bbuf h b.balign b.bfields b.bvtables b.bnested b.bfinished b.bforce b.bstrings b.berr
-
-set-align: Builder -> I64 -> Builder
-set-align b a = mk b.bbuf b.bhead a b.bfields b.bvtables b.bnested b.bfinished b.bforce b.bstrings b.berr
-
-set-fields: Builder -> List FieldLoc -> Builder
-set-fields b fs = mk b.bbuf b.bhead b.balign fs b.bvtables b.bnested b.bfinished b.bforce b.bstrings b.berr
-
-set-vtables: Builder -> List I64 -> Builder
-set-vtables b vts = mk b.bbuf b.bhead b.balign b.bfields vts b.bnested b.bfinished b.bforce b.bstrings b.berr
 
 set-nested: Builder -> Bool -> Builder
 set-nested b n = mk b.bbuf b.bhead b.balign b.bfields b.bvtables n b.bfinished b.bforce b.bstrings b.berr
@@ -182,7 +177,7 @@ set-nested b n = mk b.bbuf b.bhead b.balign b.bfields b.bvtables n b.bfinished b
 set-finished: Builder -> Bool -> Builder
 set-finished b f = mk b.bbuf b.bhead b.balign b.bfields b.bvtables b.bnested f b.bforce b.bstrings b.berr
 
-set-strings: Builder -> List I64 -> Builder
+set-strings: Builder -> Revs -> Builder
 set-strings b ss = mk b.bbuf b.bhead b.balign b.bfields b.bvtables b.bnested b.bfinished b.bforce ss b.berr
 
 -- | `b` with `e` recorded, unless an earlier error already is.
@@ -204,13 +199,13 @@ builder-new _ = builder-with-capacity 0
 builder-with-capacity: I64 -> Builder
 builder-with-capacity n =
   let buf = bytes-new (nat-of n) in
-  mk buf (bytes-len-i64 buf) 0 Nil Nil False False False Nil None
+  mk buf (bytes-len-i64 buf) 0 NoField NoRev False False False NoRev None
 
 -- | The builder emptied for reuse, keeping its buffer.
 reset: Builder -> Builder
 reset b =
   let _ = fill-zero b.bbuf b.bhead (nat-of (used-space b)) in
-  mk b.bbuf (bytes-len-i64 b.bbuf) 0 Nil Nil False False b.bforce Nil None
+  mk b.bbuf (bytes-len-i64 b.bbuf) 0 NoField NoRev False False b.bforce NoRev None
 
 -- | Write fields equal to their defaults as well, as the Rust builder's
 -- `force_defaults` does.
@@ -229,7 +224,12 @@ used-space: Builder -> I64
 used-space b = wrapping-sub-i64 (capacity b) b.bhead
 
 num-written-vtables: Builder -> I64
-num-written-vtables b = count b.bvtables
+num-written-vtables b = count-revs b.bvtables
+
+count-revs: Revs -> I64
+count-revs xs = case xs of
+  NoRev -> 0
+  Rev _ rest -> wrapping-add-i64 1 (count-revs rest)
 
 count: forall a. List a -> I64
 count xs = case xs of
@@ -239,39 +239,40 @@ count xs = case xs of
 max-size: Unit -> I64
 max-size _ = 2147483648
 
--- | `b` with at least `want` free bytes in front of its head: the buffer at
--- least doubles, its written bytes moved to the new end.
-grow: Builder -> I64 -> Builder
-grow b want =
-  let used = used-space b in
-  let need = wrapping-add-i64 used want in
-  let doubled = wrapping-mul-i64 (capacity b) 2 in
-  let cap = if need < doubled then doubled else need in
-  let nb = bytes-new (nat-of cap) in
-  let at = wrapping-sub-i64 cap used in
-  let _ = copy-bytes nb at b.bbuf b.bhead used in
-  mk nb at b.balign b.bfields b.bvtables b.bnested b.bfinished b.bforce b.bstrings b.berr
-
--- | `want` bytes claimed in front of the head, and the new head.
-make-space: Builder -> I64 -> (Builder, I64)
-make-space b want =
-  if failed b then (b, b.bhead)
-    else if max-size () < wrapping-add-i64 (used-space b) want then (fail b TooLarge, b.bhead)
+-- | The step every write takes: `n` bytes claimed in front of the head and
+-- `pad` zero bytes behind them, the minimum alignment raised to `al`, and the
+-- table's fields set to `fs`, all in one new builder. When the space in front
+-- of the head is short the buffer at least doubles, its written bytes moved
+-- to the new end. The claimed bytes start at the new head; a failed builder
+-- is returned as it is, and one that would pass `max-size` records
+-- `TooLarge`.
+claim: Builder -> I64 -> I64 -> I64 -> Fields -> Builder
+claim b pad n al fs =
+  if failed b then b
     else
-      let b1 = if b.bhead < want then grow b want else b in
-      let h = wrapping-sub-i64 b1.bhead want in
-      (set-head b1 h, h)
+      let want = wrapping-add-i64 pad n in
+      let used = used-space b in
+      if max-size () < wrapping-add-i64 used want then fail b TooLarge
+        else
+          let al1 = if b.balign < al then al else b.balign in
+          if b.bhead < want then
+              let need = wrapping-add-i64 used want in
+              let doubled = wrapping-mul-i64 (capacity b) 2 in
+              let cap = if need < doubled then doubled else need in
+              let nb = bytes-new (nat-of cap) in
+              let at = wrapping-sub-i64 cap used in
+              let _ = copy-bytes nb at b.bbuf b.bhead used in
+              mk nb (wrapping-sub-i64 at want) al1 fs b.bvtables b.bnested b.bfinished b.bforce b.bstrings b.berr
+            else
+              let h = wrapping-sub-i64 b.bhead want in
+              let _ = fill-zero b.bbuf (wrapping-add-i64 h n) (nat-of pad) in
+              mk b.bbuf h al1 fs b.bvtables b.bnested b.bfinished b.bforce b.bstrings b.berr
 
 -- | Padding that makes `used + len` a multiple of `alignment` (a power of
 -- two), written as zeros; `alignment` also raises the buffer's minimum
 -- alignment.
 align: Builder -> I64 -> I64 -> Builder
-align b len alignment =
-  let b1 = if b.balign < alignment then set-align b alignment else b in
-  let pad = pad-for (wrapping-add-i64 (used-space b1) len) alignment in
-  let (b2, h) = make-space b1 pad in
-  let _ = fill-zero b2.bbuf h (nat-of pad) in
-  b2
+align b len alignment = claim b (pad-for (wrapping-add-i64 (used-space b) len) alignment) 0 alignment b.bfields
 
 -- | The zeros that bring `used` bytes to a multiple of `alignment`, a power of two.
 pad-for: I64 -> I64 -> I64
@@ -289,13 +290,17 @@ offset-to from to = wrapping-sub-i64 from to
 
 -- Scalars -------------------------------------------------------------------
 
+-- | `v`'s low `size` bytes, aligned to `size`, with the table's fields set to
+-- `fs` (`b.bfields`, or them with this value's slot in front).
+put-scalar: Builder -> I64 -> I64 -> Fields -> Builder
+put-scalar b size v fs =
+  let b1 = claim b (pad-for (wrapping-add-i64 (used-space b) size) size) size size fs in
+  let _ = if failed b1 then () else store-scalar b1.bbuf b1.bhead size v in
+  b1
+
 -- | `v`'s low `size` bytes, aligned to `size`; the value's revloc.
 push-scalar: Builder -> I64 -> I64 -> (Builder, I64)
-push-scalar b size v =
-  let b1 = align b size size in
-  let (b2, h) = make-space b1 size in
-  let _ = if failed b2 then () else store-scalar b2.bbuf h size v in
-  (b2, used-space b2)
+push-scalar b size v = let b1 = put-scalar b size v b.bfields in (b1, used-space b1)
 
 bool-i64: Bool -> I64
 bool-i64 x = if x then 1 else 0
@@ -340,41 +345,50 @@ push-f64: Builder -> F64 -> (Builder, I64)
 push-f64 b x = push-scalar b 8 (f64-i64 x)
 
 -- | An unsigned offset to the object at revloc `target`, which must already
+-- be written, with the table's fields set to `fs`; the offset's revloc is
+-- the new builder's used space.
+put-offset: Builder -> I64 -> Fields -> Builder
+put-offset b target fs =
+  let b1 = claim b (pad-for (wrapping-add-i64 (used-space b) 4) 4) 4 4 fs in
+  let _ = if failed b1 then () else store-scalar b1.bbuf b1.bhead 4 (offset-to (used-space b1) target) in
+  b1
+
+-- | An unsigned offset to the object at revloc `target`, which must already
 -- be written; the offset's own revloc.
 push-offset: Builder -> I64 -> (Builder, I64)
-push-offset b target =
-  let b1 = align b 4 4 in
-  let (b2, h) = make-space b1 4 in
-  let at = used-space b2 in
-  let _ = if failed b2 then () else store-scalar b2.bbuf h 4 (offset-to at target) in
-  (b2, at)
+push-offset b target = let b1 = put-offset b target b.bfields in (b1, used-space b1)
+
+-- | A struct's bytes, already laid out, aligned to `alignment`, with the
+-- table's fields set to `fs`.
+put-struct: Builder -> Bytes -> I64 -> Fields -> Builder
+put-struct b bytes alignment fs =
+  let n = bytes-len-i64 bytes in
+  let b1 = claim b (pad-for (wrapping-add-i64 (used-space b) n) alignment) n alignment fs in
+  let _ = if failed b1 then () else copy-bytes b1.bbuf b1.bhead bytes 0 n in
+  b1
 
 -- | A struct's bytes, already laid out, aligned to `alignment`.
 push-struct: Builder -> Bytes -> I64 -> (Builder, I64)
-push-struct b bytes alignment =
-  let n = bytes-len-i64 bytes in
-  let b1 = align b n alignment in
-  let (b2, h) = make-space b1 n in
-  let _ = if failed b2 then () else copy-bytes b2.bbuf h bytes 0 n in
-  (b2, used-space b2)
+push-struct b bytes alignment = let b1 = put-struct b bytes alignment b.bfields in (b1, used-space b1)
 
 -- Table slots ---------------------------------------------------------------
+
+-- | The fields with one more: slot `slot`, its value `size` bytes aligned to
+-- `alignment` and about to be written in front of the head, so its revloc is
+-- what the used space will be.
+with-field: Builder -> I64 -> I64 -> I64 -> Fields
+with-field b slot size alignment =
+  let pad = pad-for (wrapping-add-i64 (used-space b) size) alignment in
+  Field slot (wrapping-add-i64 (used-space b) (wrapping-add-i64 pad size)) b.bfields
 
 -- | `b` with a misuse recorded unless a table is under construction.
 in-table: Builder -> String -> Builder
 in-table b what = if b.bnested then b else fail b (Misuse (string-concat what " must be called inside a table"))
 
-track: Builder -> I64 -> I64 -> Builder
-track b slot at = set-fields b (Cons (FieldLoc { fslot = slot, fat = at }) b.bfields)
-
 -- | A scalar field written whatever its value.
 slot-scalar-always: Builder -> I64 -> I64 -> I64 -> Builder
-slot-scalar-always b0 slot size v =
-  let b = in-table b0 "a slot" in
-  if failed b then b
-    else
-      let (b1, at) = push-scalar b size v in
-      track b1 slot at
+slot-scalar-always b slot size v =
+  if b.bnested then put-scalar b size v (with-field b slot size size) else in-table b "a slot"
 
 -- | A scalar field, left out when it equals its default unless defaults are
 -- forced.
@@ -420,21 +434,14 @@ slot-f64 b slot x d = slot-scalar b slot 8 (f64-i64 x) (f64-i64 d)
 -- | A field holding an offset to an object already written (a string, a
 -- vector, a table).
 slot-offset: Builder -> I64 -> I64 -> Builder
-slot-offset b0 slot target =
-  let b = in-table b0 "a slot" in
-  if failed b then b
-    else
-      let (b1, at) = push-offset b target in
-      track b1 slot at
+slot-offset b slot target =
+  if b.bnested then put-offset b target (with-field b slot 4 4) else in-table b "a slot"
 
 -- | A struct field: its bytes, already laid out, and its alignment.
 slot-struct: Builder -> I64 -> Bytes -> I64 -> Builder
-slot-struct b0 slot bytes alignment =
-  let b = in-table b0 "a struct slot" in
-  if failed b then b
-    else
-      let (b1, at) = push-struct b bytes alignment in
-      track b1 slot at
+slot-struct b slot bytes alignment =
+  if b.bnested then put-struct b bytes alignment (with-field b slot (bytes-len-i64 bytes) alignment)
+    else in-table b "a struct slot"
 
 -- Tables --------------------------------------------------------------------
 
@@ -446,60 +453,60 @@ start-table b =
 
 -- | The vtable length the fields need: 4 bytes of header and 2 per slot up
 -- to the highest one written.
-vtable-len: List FieldLoc -> I64
+vtable-len: Fields -> I64
 vtable-len fs = case fs of
-  Nil -> 4
-  Cons f rest -> let m = vtable-len rest in
-    let need = wrapping-add-i64 f.fslot 2 in
+  NoField -> 4
+  Field slot _ rest -> let m = vtable-len rest in
+    let need = wrapping-add-i64 slot 2 in
     if m < need then need else m
 
-write-fields: Bytes -> I64 -> I64 -> List FieldLoc -> Unit
+write-fields: Bytes -> I64 -> I64 -> Fields -> Unit
 write-fields buf vt objrev fs = case fs of
-  Nil -> ()
-  Cons f rest ->
+  NoField -> ()
+  Field slot at rest ->
     -- Fields are kept newest first; writing the oldest first leaves the
     -- newest value in a slot written twice, as the Rust builder does.
     let _ = write-fields buf vt objrev rest in
-    store-scalar buf (wrapping-add-i64 vt f.fslot) 2 (offset-to objrev f.fat)
+    store-scalar buf (wrapping-add-i64 vt slot) 2 (offset-to objrev at)
 
 -- | The revloc of a written vtable equal to the `len` bytes at `vt`.
-find-vtable: Bytes -> I64 -> I64 -> List I64 -> Option I64
+find-vtable: Bytes -> I64 -> I64 -> Revs -> Option I64
 find-vtable buf vt len revs = case revs of
-  Nil -> None
-  Cons rev rest ->
+  NoRev -> None
+  Rev rev rest ->
     let old = abs-of (bytes-len-i64 buf) rev in
     if eq-i64 (load-scalar buf old 2) len && same-bytes buf vt old (nat-of len) then Some rev
       else find-vtable buf vt len rest
 
--- | The vtable just written at `vt` kept, or zeroed and taken back when an
--- equal one was written before; the vtable's revloc either way.
-keep-vtable: Builder -> I64 -> I64 -> (Builder, I64)
-keep-vtable b vt len = case find-vtable b.bbuf vt len b.bvtables of
-  Some rev ->
-    let _ = fill-zero b.bbuf vt (nat-of len) in
-    (set-head b (wrapping-add-i64 vt len), rev)
-  None -> (set-vtables b (Cons (used-space b) b.bvtables), used-space b)
-
 -- | Finish the table started at revloc `start`: its vtable written, or an
--- equal one reused; the table's revloc.
+-- equal one reused and the new one zeroed and taken back; the table's
+-- revloc.
 end-table: Builder -> I64 -> (Builder, I64)
 end-table b0 start =
   if not b0.bnested then (fail b0 (Misuse "end-table outside a table"), used-space b0)
     else
-      let (b1, objrev) = push-scalar b0 4 4042322160 in
+      let b1 = put-scalar b0 4 4042322160 b0.bfields in
+      let objrev = used-space b1 in
       let len = vtable-len b1.bfields in
-      let (b2, vt) = make-space b1 len in
+      let b2 = claim b1 0 len 0 b1.bfields in
       if failed b2 then (b2, objrev)
         else
           let buf = b2.bbuf in
+          let vt = b2.bhead in
           let _ = fill-zero buf vt (nat-of len) in
           let _ = store-scalar buf vt 2 len in
           let _ = store-scalar buf (wrapping-add-i64 vt 2) 2 (wrapping-sub-i64 objrev start) in
           let _ = write-fields buf vt objrev b2.bfields in
-          let (b3, final) = keep-vtable b2 vt len in
           let table-pos = abs-of (bytes-len-i64 buf) objrev in
-          let _ = store-scalar buf table-pos 4 (offset-to final objrev) in
-          (set-nested (set-fields b3 Nil) False, objrev)
+          case find-vtable buf vt len b2.bvtables of
+            Some rev ->
+              let _ = fill-zero buf vt (nat-of len) in
+              let _ = store-scalar buf table-pos 4 (offset-to rev objrev) in
+              (mk buf (wrapping-add-i64 vt len) b2.balign NoField b2.bvtables False b2.bfinished b2.bforce b2.bstrings b2.berr, objrev)
+            None ->
+              let final = used-space b2 in
+              let _ = store-scalar buf table-pos 4 (offset-to final objrev) in
+              (mk buf vt b2.balign NoField (Rev final b2.bvtables) False b2.bfinished b2.bforce b2.bstrings b2.berr, objrev)
 
 -- | The revloc of the table at revloc `table` if field `slot` is set,
 -- otherwise `b` with a missing required field recorded.
@@ -530,24 +537,29 @@ end-vector: Builder -> I64 -> (Builder, I64)
 end-vector b n =
   if not b.bnested then (fail b (Misuse "end-vector outside a vector"), used-space b)
     else
-      let (b1, at) = push-scalar b 4 n in
-      (set-nested b1 False, at)
+      let b1 = set-nested (put-scalar b 4 n b.bfields) False in
+      (b1, used-space b1)
 
 -- | A string: its UTF-8 bytes, a zero after them, a length in front.
 create-string: Builder -> String -> (Builder, I64)
 create-string b s = create-byte-string b (string-to-bytes s)
 
--- | A byte string, laid out as a string is.
+-- | A byte string, laid out as a string is: its length, its bytes and a zero,
+-- padded so the length is aligned to 4, claimed in one step.
 create-byte-string: Builder -> Bytes -> (Builder, I64)
 create-byte-string b0 content =
   if b0.bnested then (fail b0 (Misuse "create-string inside a table or vector"), used-space b0)
     else
       let n = bytes-len-i64 content in
-      let b1 = align b0 (wrapping-add-i64 n 1) 4 in
-      let (b2, _) = push-scalar b1 1 0 in
-      let (b3, h) = make-space b2 n in
-      let _ = if failed b3 then () else copy-bytes b3.bbuf h content 0 n in
-      push-scalar b3 4 n
+      let pad = pad-for (wrapping-add-i64 (used-space b0) (wrapping-add-i64 n 1)) 4 in
+      let b1 = claim b0 pad (wrapping-add-i64 n 5) 4 b0.bfields in
+      if failed b1 then (b1, used-space b1)
+        else
+          let h = b1.bhead in
+          let _ = store-scalar b1.bbuf h 4 n in
+          let _ = copy-bytes b1.bbuf (wrapping-add-i64 h 4) content 0 n in
+          let _ = store-u8 b1.bbuf (wrapping-add-i64 h (wrapping-add-i64 n 4)) 0 in
+          (b1, used-space b1)
 
 -- | The string at revloc `rev`, as bytes.
 string-at: Builder -> I64 -> Bytes
@@ -567,12 +579,12 @@ create-shared-string b s =
     Some rev -> (b, rev)
     None ->
       let (b1, rev) = create-byte-string b bytes in
-      (set-strings b1 (Cons rev b1.bstrings), rev)
+      (set-strings b1 (Rev rev b1.bstrings), rev)
 
-find-string: Builder -> Bytes -> List I64 -> Option I64
+find-string: Builder -> Bytes -> Revs -> Option I64
 find-string b bytes revs = case revs of
-  Nil -> None
-  Cons rev rest -> if string-at b rev == bytes then Some rev else find-string b bytes rest
+  NoRev -> None
+  Rev rev rest -> if string-at b rev == bytes then Some rev else find-string b bytes rest
 
 -- | A vector of scalars of `size` bytes each, in order.
 create-vector-scalars: Builder -> I64 -> List I64 -> (Builder, I64)
@@ -585,7 +597,7 @@ create-vector-scalars b0 size xs =
 push-all-scalars: Builder -> I64 -> List I64 -> Builder
 push-all-scalars b size xs = case xs of
   Nil -> b
-  Cons x rest -> let (b1, _) = push-scalar b size x in push-all-scalars b1 size rest
+  Cons x rest -> push-all-scalars (put-scalar b size x b.bfields) size rest
 
 -- | A vector of offsets to objects already written (tables, strings,
 -- vectors), in order.
@@ -599,7 +611,7 @@ create-vector-offsets b0 refs =
 push-all-offsets: Builder -> List I64 -> Builder
 push-all-offsets b refs = case refs of
   Nil -> b
-  Cons r rest -> let (b1, _) = push-offset b r in push-all-offsets b1 rest
+  Cons r rest -> push-all-offsets (put-offset b r b.bfields) rest
 
 -- | A vector of structs, each already laid out, `size` bytes aligned to
 -- `alignment`, in order.
@@ -613,7 +625,7 @@ create-vector-structs b0 size alignment structs =
 push-all-structs: Builder -> I64 -> List Bytes -> Builder
 push-all-structs b alignment xs = case xs of
   Nil -> b
-  Cons x rest -> let (b1, _) = push-struct b x alignment in push-all-structs b1 alignment rest
+  Cons x rest -> push-all-structs (put-struct b x alignment b.bfields) alignment rest
 
 -- Finishing -----------------------------------------------------------------
 
@@ -622,18 +634,15 @@ finish-with b0 root ident prefixed =
   if b0.bfinished then fail b0 (Misuse "finish on a finished buffer")
     else if b0.bnested then fail b0 (Misuse "finish inside a table or vector")
     else
-      let b1 = set-vtables b0 Nil in
+      let b1 = mk b0.bbuf b0.bhead b0.balign b0.bfields NoRev b0.bnested b0.bfinished b0.bforce b0.bstrings b0.berr in
       let id-bytes = from-option (bytes-new 0) (map-option string-to-bytes ident) in
       let to-align = wrapping-add-i64 4 (wrapping-add-i64 (if prefixed then 4 else 0) (bytes-len-i64 id-bytes)) in
       let b2 = align b1 to-align b1.balign in
-      let (b3, h) = make-space b2 (bytes-len-i64 id-bytes) in
-      let _ = if failed b3 then () else copy-bytes b3.bbuf h id-bytes 0 (bytes-len-i64 id-bytes) in
-      let (b4, _) = push-offset b3 root in
-      let b5 = if prefixed then prefix-size b4 else b4 in
+      let b3 = claim b2 0 (bytes-len-i64 id-bytes) 0 b2.bfields in
+      let _ = if failed b3 then () else copy-bytes b3.bbuf b3.bhead id-bytes 0 (bytes-len-i64 id-bytes) in
+      let b4 = put-offset b3 root b3.bfields in
+      let b5 = if prefixed then put-scalar b4 4 (used-space b4) b4.bfields else b4 in
       set-finished b5 True
-
-prefix-size: Builder -> Builder
-prefix-size b = let (b1, _) = push-scalar b 4 (used-space b) in b1
 
 -- | Finish with the table at revloc `root` as the root, and a 4-character
 -- file identifier if one is given.

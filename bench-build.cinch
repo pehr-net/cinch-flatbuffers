@@ -1,0 +1,18 @@
+-- | Speed of the builder alone: 200,000 example monsters (tests/read's `example-monster`),
+-- alternating plain and size-prefixed, each in a new builder, their finished lengths
+-- summed. The program to profile the builder with (callgrind on the VM); compare.cinch
+-- times the same builds beside the Rust and Python runtimes.
+import data/core
+import data/bytes
+import flatbuffers/build
+import tests/read
+
+#[decreases(k)]
+builds: Bool -> Nat -> I64 -> I64
+builds px k acc = if k == 0 then acc else case finished-data (example-monster px) of
+  Err _ -> 0
+  Ok d -> builds (not px) (k - 1) (wrapping-add-i64 acc (bytes-len-i64 d))
+
+-- | Exit 0 when the lengths sum as they should: 216 bytes a monster on average.
+main: Int
+main = if eq-i64 (builds False 200000 0) 43200000 then 0 else 1
