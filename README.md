@@ -1,8 +1,8 @@
 # cinch-flatbuffers
 
 A FlatBuffers runtime in Cinch: a builder that writes the
-bytes the reference builders write, and, to come, a reader and a verifier driven by a
-schema given as data. It ports the Rust runtime (google/flatbuffers v26.12.11,
+bytes the reference builders write, and a reader and a verifier driven by a schema given
+as data. It ports the Rust runtime (google/flatbuffers v26.12.11,
 `rust/flatbuffers/`, Apache-2.0) and its test suite, so whether this library is right is
 answered by the same tests the Rust crate passes. It is one of the Cinch Ports, the first of
 our three Cinch projects (the [Cinch projects page](https://github.com/pehr-net/cinch/blob/pehr/projects/README.md)).
@@ -13,11 +13,14 @@ FlatBuffers' format, its schema compiler `flatc` and its Rust runtime are author
 where this port disagrees with them, the bug is ours. The design and the tests it follows
 are the FlatBuffers authors' work, credited as such.
 
-Why it exists: Arrow's IPC metadata is FlatBuffers. cinch-arrow carries a reader and
-writer for Arrow's own tables only (`arrow/flatbuf.cinch` there, no verifier, no vtable
-sharing); if this library holds up, cinch-arrow can take it whole and Cinch gains a general
-FlatBuffers runtime. Until then the two stay separate, and this one is written to be
-byte-compatible with every other FlatBuffers implementation, not only with Arrow's use.
+Why it exists: Arrow's IPC metadata is FlatBuffers, and cinch-arrow reads and writes it
+through this library. cinch-arrow declares it as a Cinch package dependency
+(`[[dependencies]]` in its `package.toml`, pinned to a release), gives Arrow's `.fbs`
+tables as schema values (`arrow/metadata.cinch` there), verifies every footer and message
+header before reading it, as arrow-rs does, and builds its metadata with this builder. The
+library is written to the FlatBuffers format rather than to Arrow's use, so what it writes
+is what every other implementation writes and reads, and any other Cinch program can take
+it the same way.
 
 No code is generated: FlatBuffers' usual path is `flatc` emitting accessors per schema,
 which this repository does not take. A table is read and verified through a schema value
@@ -254,6 +257,7 @@ generated code reads unchecked.
 
 | Path | What |
 | --- | --- |
+| `package.toml`, `CHANGES.md` | The library as a Cinch package (name, version, licence, its four modules), and what each release brought |
 | `flatbuffers/` | The library: `build` (the builder), `read` (the reader), `verify` (the verifier), `error` (what can go wrong) |
 | `tests/` | The ported suite, one module per Rust test group, and `check` (outcomes, comparisons) |
 | `main.cinch` | Runs every test module. At the root, because the module root is the entry file's directory |
