@@ -14,3 +14,8 @@ build/
 
 # Python caches.
 __pycache__/
+
+# This checkout's run leavings; only the README and the cache tag are tracked (pul scratch).
+scratch/*
+!scratch/README.md
+!scratch/CACHEDIR.TAG
