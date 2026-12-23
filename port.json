@@ -2,7 +2,9 @@
  "port": "cinch-flatbuffers",
  "ship": ["port.json", "upstream.json", "main.cinch", "bench-i64.cinch", "bench-build.cinch", "bench-nat.cinch",
           "compare.cinch", "steps", "bench", "flatbuffers", "tests", "gold",
-          "competitors/Cargo.toml", "competitors/Cargo.lock", "competitors/src"],
+          "competitors/Cargo.toml", "competitors/Cargo.lock", "competitors/src",
+          "routes/crates/Cargo.toml", "routes/crates/Cargo.lock"],
+ "sources": {"cinch-bindings": {"ship": ["project"]}},
  "steps": {
   "test": {"help": "the test suite on the seed compiler (cinch run main.cinch); arguments added, such as --opt-level 2",
            "sandbox": "build", "script": "steps/test.sh"},
@@ -10,13 +12,13 @@
             "sandbox": "build", "script": "steps/cinch.sh"},
   "stage3": {"help": "the test suite built by Stage 3 and run; argument: the optimisation level (2)",
              "sandbox": "build", "script": "steps/stage3.sh"},
-  "fetch": {"help": "download the crates competitors/Cargo.lock names, running none of them",
+  "fetch": {"help": "download the crates competitors/ and routes/crates lock, running none of them",
             "sandbox": "fetch", "script": "steps/fetch.sh"},
   "bench": {"help": "time the I64- and Nat-position readers and the Rust reference, built by the seed compiler",
             "sandbox": "build", "script": "steps/bench.sh", "args": ["seed"], "timing": true},
   "bench-stage3": {"help": "the same benches built by Stage 3",
                    "sandbox": "build", "script": "steps/bench.sh", "args": ["stage3"], "timing": true},
-  "compare": {"help": "this library against Google's Rust and Python runtimes in one process; the record into bench/results/",
+  "compare": {"help": "this library against Google's Rust and Python runtimes in one process, through the routes; the record into bench/results/; arguments go to bench/compare.py (--launches N, --rounds N)",
               "sandbox": "build", "script": "steps/compare.sh", "timing": true,
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]}
  }
