@@ -81,9 +81,9 @@ monster-checks: Bytes -> Bool -> Bool -> List (Option String)
 monster-checks b ident-required prefixed =
   let m = if prefixed then size-prefixed-root-pos b else root-pos b in
   let pos = field-pos b m pos-slot in
-  let inv = from-option 0 (get-ref b m inventory-slot) in
-  let test4 = from-option 0 (get-ref b m test4-slot) in
-  let strs = from-option 0 (get-ref b m testarrayofstring-slot) in
+  let inv = ref-pos b m inventory-slot in
+  let test4 = ref-pos b m test4-slot in
+  let strs = ref-pos b m testarrayofstring-slot in
   let t4 = \i -> wrapping-add-i64 (read-i16 b (vector-elem test4 4 i)) (read-i8 b (wrapping-add-i64 (vector-elem test4 4 i) 2)) in
   [ expect-true "identifier MONS" (not ident-required || has-identifier b "MONS" prefixed),
     expect-i64 "hp" (get-signed b m hp-slot 2 100) 80,

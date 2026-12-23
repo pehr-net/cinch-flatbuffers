@@ -21,8 +21,8 @@ work b prefixed =
   let mana = get-signed b m (field-slot 1) 2 150 in
   let pos = field-pos b m (field-slot 0) in
   let a = read-i16 b (wrapping-add-i64 pos 26) in
-  let inv = from-option 0 (get-ref b m (field-slot 5)) in
-  let t4 = from-option 0 (get-ref b m (field-slot 9)) in
+  let inv = ref-pos b m (field-slot 5) in
+  let t4 = ref-pos b m (field-slot 9) in
   let t = wrapping-add-i64 (read-i16 b (vector-elem t4 4 0)) (read-i16 b (vector-elem t4 4 1)) in
   wrapping-add-i64 (wrapping-add-i64 hp mana) (wrapping-add-i64 (wrapping-add-i64 a t) (inv-sum b inv 0 0 5))
 

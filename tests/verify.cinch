@@ -231,7 +231,7 @@ example-with-name-end: I64 -> Bytes
 example-with-name-end x =
   let bytes = finished (example-monster False) in
   let m = root-pos bytes in
-  let p = from-option 0 (get-ref bytes m name-slot) in
+  let p = ref-pos bytes m name-slot in
   let out = mutated bytes (wrapping-add-i64 p (wrapping-add-i64 4 (read-u32 bytes p))) x in
   out
 

@@ -22,7 +22,7 @@ import flatbuffers/build
 export read-u8, read-i8, read-u16, read-i16, read-u32, read-i32, read-u64, read-i64, read-f32, read-f64, read-bool
 export root-pos, size-prefixed-root-pos, has-identifier
 export field-pos, get-scalar, get-signed, get-bool, get-f32, get-f64
-export get-ref, string-at, get-string, vector-len, vector-elem, vector-at
+export ref-pos, get-ref, string-at, get-string, vector-len, vector-elem, vector-at
 
 -- Scalars ---------------------------------------------------------------------
 
@@ -140,7 +140,14 @@ get-f64 b table slot default =
   let p = field-pos b table slot in
   if eq-i64 p 0 then default else read-f64 b p
 
--- | The position an offset field refers to: a table, a string or a vector.
+-- | The position an offset field refers to (a table, a string or a vector),
+-- or 0 when the field is absent, as `field-pos` answers.
+ref-pos: Bytes -> I64 -> I64 -> I64
+ref-pos b table slot =
+  let p = field-pos b table slot in
+  if eq-i64 p 0 then 0 else target-of p (read-u32 b p)
+
+-- | The position an offset field refers to, when the field is present.
 get-ref: Bytes -> I64 -> I64 -> Option I64
 get-ref b table slot =
   let p = field-pos b table slot in
