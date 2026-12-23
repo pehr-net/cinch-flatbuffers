@@ -4,7 +4,8 @@ A FlatBuffers runtime in Cinch: a builder that writes the
 bytes the reference builders write, and, to come, a reader and a verifier driven by a
 schema given as data. It ports the Rust runtime (google/flatbuffers v26.12.11,
 `rust/flatbuffers/`, Apache-2.0) and its test suite, so whether this library is right is
-answered by the same tests the Rust crate passes.
+answered by the same tests the Rust crate passes. It is one of the Cinch Ports, the first of
+our three Cinch projects (cinch-arrow's README, "Three projects").
 
 **An independent port, owned by Pehr Anderson, in deference to the upstream authors.** It
 is not affiliated with or endorsed by Google, the FlatBuffers project or the Cinch project.
