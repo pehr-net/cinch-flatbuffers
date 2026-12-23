@@ -1,6 +1,6 @@
 -- | Reading a FlatBuffer: scalars at a position, a table's fields through its
 -- vtable, strings, vectors, the root. Port of the Rust runtime's reading half
--- (google/flatbuffers v26.12.11, rust/flatbuffers/src/{table,vtable,vector,
+-- (google/flatbuffers v26.12.11 at 2dd7856f4, rust/flatbuffers/src/{table,vtable,vector,
 -- primitives}.rs, Apache-2.0), without its generated accessors: a field is
 -- named by its vtable slot (`field-slot id` in flatbuffers/build) and read
 -- with the type the caller states.

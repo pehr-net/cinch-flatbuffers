@@ -1,7 +1,7 @@
 -- | A FlatBuffers builder that writes the bytes the reference builders write.
 --
 -- Port of the Rust runtime's `FlatBufferBuilder` (google/flatbuffers
--- v26.12.11, rust/flatbuffers/src/builder.rs, Apache-2.0): the same order of
+-- v26.12.11 at 2dd7856f4, rust/flatbuffers/src/builder.rs, Apache-2.0): the same order of
 -- writes, the same alignment and padding rule, vtables deduplicated against
 -- every vtable already written, so a buffer built here is byte-for-byte the
 -- one the Rust and C++ builders make from the same calls.

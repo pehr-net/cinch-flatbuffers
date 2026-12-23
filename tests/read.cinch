@@ -1,7 +1,7 @@
 -- | Reading the example monster: a port of the Rust integration tests'
 -- `serialized_example_is_accessible_and_correct` and
 -- `create_serialized_example_with_library_code` (google/flatbuffers
--- v26.12.11, tests/rust_usage_test/tests/integration_test.rs, Apache-2.0),
+-- v26.12.11 at 2dd7856f4, tests/rust_usage_test/tests/integration_test.rs, Apache-2.0),
 -- run on the buffers the C++ and Python builders wrote (gold/) and on the one
 -- our builder writes. Field slots are those of gold/monster_test.fbs.
 

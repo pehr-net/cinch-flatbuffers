@@ -1,0 +1,28 @@
+{
+ "upstreams": {
+  "flatbuffers": {
+   "repo": "https://github.com/google/flatbuffers.git",
+   "tag": "v26.12.11",
+   "commit": "2dd7856f43061de02fae4f41470149fe108dd1b8",
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "roles": ["ported-from", "test-data"],
+   "stable": "^v(\\d+)\\.(\\d+)\\.(\\d+)$",
+   "modules": {
+    "flatbuffers/build.cinch": ["rust/flatbuffers/src/builder.rs", "rust/flatbuffers/src/vtable_writer.rs", "rust/flatbuffers/src/push.rs"],
+    "flatbuffers/read.cinch": ["rust/flatbuffers/src/table.rs", "rust/flatbuffers/src/vtable.rs", "rust/flatbuffers/src/vector.rs", "rust/flatbuffers/src/primitives.rs"],
+    "flatbuffers/verify.cinch": ["rust/flatbuffers/src/verifier.rs"],
+    "flatbuffers/error.cinch": ["rust/flatbuffers/src/verifier.rs"],
+    "tests/dedup.cinch": ["tests/rust_usage_test/tests/integration_test.rs"],
+    "tests/layout.cinch": ["tests/rust_usage_test/tests/integration_test.rs"],
+    "tests/read.cinch": ["tests/rust_usage_test/tests/integration_test.rs"],
+    "tests/verify.cinch": ["tests/rust_usage_test/tests/integration_test.rs"]
+   },
+   "copies": {
+    "gold/monster_test.fbs": "tests/monster_test.fbs",
+    "gold/monsterdata_test.mon": "tests/monsterdata_test.mon",
+    "gold/monsterdata_python_wire.mon": "tests/monsterdata_python_wire.mon"
+   }
+  }
+ }
+}

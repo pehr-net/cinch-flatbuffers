@@ -1,6 +1,6 @@
 # Gold files
 
-Copied unchanged from google/flatbuffers v26.12.11 (`tests/`), Apache-2.0, the same
+Copied unchanged from google/flatbuffers v26.12.11 at 2dd7856f4 (`tests/`), Apache-2.0, the same
 licence and copyright as the Rust runtime these tests port:
 
 | File | What it is |

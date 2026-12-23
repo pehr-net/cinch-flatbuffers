@@ -1,6 +1,6 @@
 -- | Verifying a FlatBuffer against a schema given as data, before reading it.
 --
--- Port of the Rust runtime's verifier (google/flatbuffers v26.12.11,
+-- Port of the Rust runtime's verifier (google/flatbuffers v26.12.11 at 2dd7856f4,
 -- rust/flatbuffers/src/verifier.rs, Apache-2.0): the same checks, the same
 -- limits and defaults (`VerifierOptions`), the same errors, met in the same
 -- order. Where Rust runs the `run_verifier` that `flatc` generates for each

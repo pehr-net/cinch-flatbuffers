@@ -3,6 +3,9 @@
 -- (rust/flatbuffers/src/verifier.rs), so a report from either names the same
 -- fault; `Misuse` and `TooLarge` are the builder's, which the Rust builder
 -- reports by panicking.
+--
+-- Upstream (upstream.json): google/flatbuffers v26.12.11 at 2dd7856f4,
+-- rust/flatbuffers/src/verifier.rs.
 
 import data/core
 import data/string

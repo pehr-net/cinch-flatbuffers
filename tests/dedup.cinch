@@ -1,5 +1,5 @@
 -- | Vtable sharing: a port of `mod vtable_deduplication` in the Rust
--- runtime's integration tests (google/flatbuffers v26.12.11,
+-- runtime's integration tests (google/flatbuffers v26.12.11 at 2dd7856f4,
 -- tests/rust_usage_test/tests/integration_test.rs, Apache-2.0).
 
 import data/core

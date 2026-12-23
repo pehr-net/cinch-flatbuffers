@@ -1,7 +1,7 @@
 -- | The verifier: a port of the Rust integration tests' verifier tests
 -- (`verifier_one_byte_errors_do_not_crash`, `verifier_too_many_tables`,
 -- `verifier_apparent_size_too_large`, `verifier_in_too_deep`; google/flatbuffers
--- v26.12.11, tests/rust_usage_test/tests/integration_test.rs, Apache-2.0),
+-- v26.12.11 at 2dd7856f4, tests/rust_usage_test/tests/integration_test.rs, Apache-2.0),
 -- the gold buffers, and one test of ours per error the Rust tests do not
 -- reach. Monster's schema is gold/monster_test.fbs written as data, the
 -- fields these tests and the gold buffers use.

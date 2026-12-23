@@ -60,6 +60,7 @@ def main():
             {"opt": args.opt, "lto": args.lto, "driver": "cinch-project"}, implementations(), WARMUP,
             "the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call",
             port_commit=args.port_commit,
+            upstreams=record.upstreams(HERE.parent / "upstream.json"),
             notes="read: 200,000 passes over the example monster, alternating its plain and size-prefixed "
                   "buffers, the ones this library's builder wrote; the answer sums the fields read. build: "
                   "20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the "

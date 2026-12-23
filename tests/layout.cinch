@@ -1,5 +1,5 @@
 -- | The builder's bytes, step by step: a port of `mod byte_layouts` in the
--- Rust runtime's integration tests (google/flatbuffers v26.12.11,
+-- Rust runtime's integration tests (google/flatbuffers v26.12.11 at 2dd7856f4,
 -- tests/rust_usage_test/tests/integration_test.rs, Apache-2.0). Each test
 -- keeps its Rust name and checks the same bytes after the same calls.
 
