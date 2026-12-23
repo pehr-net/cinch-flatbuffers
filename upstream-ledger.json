@@ -1,0 +1,10 @@
+{
+ "upstreams": {
+  "flatbuffers": {
+   "since": "2dd7856f43061de02fae4f41470149fe108dd1b8",
+   "pin_checked": "2dd7856f43061de02fae4f41470149fe108dd1b8",
+   "commits": [],
+   "at_pin": []
+  }
+ }
+}
