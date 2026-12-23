@@ -100,23 +100,32 @@ builder helpers and accessors), since this repository runs no code generator; ev
 makes is the runtime's own. The Python runtime is Ubuntu's `python3-flatbuffers` 23.5.26,
 older than the 26.12.11 this repository ports and the Rust crate runs.
 
-Main `e5cec2255` with cinch-arrow's Stage 3 patches, 2026-12-22, cincha at 8 cores, Python
+Main `e5cec2255` with cinch-arrow's Stage 3 patches 0001 to 0013, cincha at 8 cores, Python
 3.14; median of 7 rounds after one warm-up, the libraries interleaved:
 
 | workload | cinch-flatbuffers | Rust | Python |
 | --- | --- | --- | --- |
-| read | 5.41 ms | 1.78 ms | 1773 ms |
-| build | 184 ms | 5.41 ms | 1059 ms |
+| read | 2.40 ms | 1.84 ms | 1701 ms |
+| build | 74.9 ms | 5.63 ms | 1151 ms |
 
-As ratios to cinch-flatbuffers: read, Rust 0.33 and Python 328; build, Rust 0.029 and
-Python 5.75. A second run gave 5.43, 1.78 and 1797 ms for read, and 187, 5.55 and 1080 ms for
-build. So Rust reads about three times as fast while Cinch checks every load against the
-buffer's end, and builds about 34 times as fast; Cinch reads over 300 times as fast as Python
-and builds almost 6 times as fast. All three agree on every answer (57,000,000 for read,
-4,328,702 for build), so the three builders also wrote the same number of bytes and the same
-bytes summed. Reconnaissance: one machine, one message shape, nothing chosen on it yet; what
-it points at is the builder as the first place speed work would go, its cost not yet
-profiled.
+2026-12-22, after the reader's `ref-pos` and the handle builder. As ratios to
+cinch-flatbuffers: read, Rust 0.77 and Python 710; build, Rust 0.075 and Python 15.4. The
+same day's first run, before them, gave 5.41, 1.78 and 1773 ms for read and 184, 5.41 and
+1059 ms for build. All three agree on every answer (57,000,000 for read, 4,328,702 for
+build), so the three builders also wrote the same number of bytes and the same bytes summed.
+Reconnaissance: one machine, one message shape.
+
+What the time goes on, by callgrind on `bench-build.cinch` (200,000 monsters, the build
+workload's loop without the other libraries): 12.8G instructions, of which the reference
+count calls `dup` and `drop` are 41% and freeing whole records (`release_graph`) 15%. Each
+call takes its arguments owned, so a caller retains the builder before a call and releases
+its own reference when the let chain ends, and a builder threaded through a chain of calls
+is retained and released once per call. A builder that each call consumes (`data %1`)
+would take that away; it compiles on both compilers but Stage 3 frees a cell its caller
+still holds (cinch-arrow `upstream/stage3/0014`), and with that fixed the retains are
+still there until Stage 3 moves a last use rather than copying it. The read gap is what
+is left of bounds checking: every load is proved in bounds by a branch, and Rust's
+generated code reads unchecked.
 
 ## Working here
 
@@ -179,11 +188,14 @@ profiled.
   compiles a module at a time; cinch-project links the modules with ThinLTO, without which
   the `I64` reader takes 0.17 s (cinch-arrow friction 21 and 22). With the load's bound
   through `Nat` (`nat-from-i64 i <= n - 4`, the standard library's form) the `I64` reader
-  ran 2.21G instructions and 0.06 s; on the `I64` bound, 1.68G (friction 23). What remains
-  is allocating and freeing the `Option` each `get-ref` returns.
+  ran 2.21G instructions and 0.06 s; on the `I64` bound, 1.68G (friction 23). Of those, about
+  45% allocated and freed the `Option` each `get-ref` returns; `ref-pos` reads the same
+  field without one, at 0.83G.
 
-  The seed, 2026-12-20, `--opt-level 2`: pinned compiler, `I64` 0.63 s, `Nat` 0.88 s; patched
-  (cinch-arrow patches 0003, 0004 and 0006), `I64` 0.07 s, `Nat` 0.16 s. The pinned
+  The figures that count are Stage 3's; the seed's speed is not pursued. Stage 3,
+  2026-12-22, after `ref-pos` (no `Option` per field): `I64` 0.02 s, `Nat` 0.25 s, the
+  reference 0.01 s. The seed, 2026-12-22, `--bench --patched`: `I64` 0.48 s, `Nat` 0.64 s.
+  The seed, 2026-12-20, `--opt-level 2`: pinned compiler, `I64` 0.63 s, `Nat` 0.88 s. The pinned
   compiler links the standard library as a prebuilt object the optimiser cannot see into,
   which costs both readers most of their time; 0006 lowers it with the program at
   `--opt-level 2`, as the pinned compiler does under `CINCH_BASE_ARTIFACT=0`. The gap that
