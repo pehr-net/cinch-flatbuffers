@@ -1,0 +1,19 @@
+# cinch-flatbuffers as a Cinch package: Cinch's own manifest (schema 2), which upstream's tools
+# read for the package's name, version and licence, and which a port that depends on this one
+# names in its `[[dependencies]]` (cinch-arrow does). The version is the repository's one
+# number: a release moves it here and nowhere else, and tags the commit `vX.Y.Z`.
+#
+# `modules` names the library only; the tests, benches and gold buffers stay out of a
+# dependent's build.
+schema = 2
+name = "pehr-net/cinch-flatbuffers"
+version = "0.1.0"
+description = "A FlatBuffers runtime in Cinch: builder, reader and verifier, schema as data"
+license = "Apache-2.0"
+license-file = "LICENSE"
+modules = [
+  { path = "flatbuffers/error.cinch" },
+  { path = "flatbuffers/build.cinch" },
+  { path = "flatbuffers/read.cinch" },
+  { path = "flatbuffers/verify.cinch" },
+]
