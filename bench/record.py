@@ -1,8 +1,8 @@
-# Copied unchanged from cinch-arrow portbench/record.py at 34faaf546; copy it again rather than edit it here.
+# Copied unchanged from portbench/record.py at 94e9cbd89; copy it again rather than edit it here.
 """The results record a Cinch port's bench run writes on the VM (portbench/README.md).
 
 Standard library only, since it runs in the VM's build sandbox beside the port's compare.py.
-Every port carries this file at bench/record.py, copied unchanged from cinch-arrow's
+Every port carries this file at bench/record.py, copied unchanged from the kit's
 portbench/record.py; portbench/render.py warns when a port's copy differs from it.
 
 A record is Google Benchmark's JSON: `context`, describing the run, and `benchmarks`, one
@@ -80,10 +80,11 @@ def cpu_model():
 
 
 def context(port, machine, executable, compiler_info, build, implementations, warmup_rounds, clock, notes="",
-            port_commit=None):
+            port_commit=None, sources=None):
     """The record's `context`: Google Benchmark's keys first, then ours (portbench/README.md).
     `port_commit` is the port's commit as the workstation's infra script read it, `-dirty`
-    appended when the shipped tree held uncommitted changes.
+    appended when the shipped tree held uncommitted changes. `sources` maps each other
+    repository the build read (the bindings, the patch series) to its commit, read the same way.
 
     `implementations` maps each implementation's name to {"role": cinch|rust|python, "package",
     "version", and optionally "variant" (a second way to the same library, left out of the
@@ -101,6 +102,7 @@ def context(port, machine, executable, compiler_info, build, implementations, wa
         "format": FORMAT,
         "port": port,
         "port_commit": port_commit,
+        "sources": sources or {},
         "machine": machine,
         "cpu_model": cpu_model(),
         "kernel": platform.release(),
