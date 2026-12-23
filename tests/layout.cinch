@@ -40,19 +40,25 @@ new _ = builder-new ()
 layout01-basic-numbers: Unit -> Outcome
 layout01-basic-numbers _ =
   let (b1, _) = push-bool (new ()) True in
+  let s1 = unfinished-data b1 in
   let (b2, _) = push-i8 b1 (-127) in
+  let s2 = unfinished-data b2 in
   let (b3, _) = push-u8 b2 255 in
+  let s3 = unfinished-data b3 in
   let (b4, _) = push-i16 b3 (-32222) in
+  let s4 = unfinished-data b4 in
   let (b5, _) = push-u16 b4 65262 in
+  let s5 = unfinished-data b5 in
   let (b6, _) = push-i32 b5 (-53687092) in
+  let s6 = unfinished-data b6 in
   let (b7, _) = push-u32 b6 2557891634 in
   outcome "layout_01_basic_numbers" [
-    expect "bool" b1 [1],
-    expect "i8" b2 [129, 1],
-    expect "u8" b3 [255, 129, 1],
-    expect "i16, first pad" b4 [34, 130, 0, 255, 129, 1],
-    expect "u16, no pad" b5 [238, 254, 34, 130, 0, 255, 129, 1],
-    expect "i32" b6 [204, 204, 204, 252, 238, 254, 34, 130, 0, 255, 129, 1],
+    expect-bytes "bool" s1 [1],
+    expect-bytes "i8" s2 [129, 1],
+    expect-bytes "u8" s3 [255, 129, 1],
+    expect-bytes "i16, first pad" s4 [34, 130, 0, 255, 129, 1],
+    expect-bytes "u16, no pad" s5 [238, 254, 34, 130, 0, 255, 129, 1],
+    expect-bytes "i32" s6 [204, 204, 204, 252, 238, 254, 34, 130, 0, 255, 129, 1],
     expect "u32" b7 [50, 84, 118, 152, 204, 204, 204, 252, 238, 254, 34, 130, 0, 255, 129, 1] ]
 
 layout01b-bigger-numbers: Unit -> Outcome
@@ -63,25 +69,31 @@ layout01b-bigger-numbers _ =
 layout02-one-byte-vector: Unit -> Outcome
 layout02-one-byte-vector _ =
   let b0 = new () in
+  let s0 = unfinished-data b0 in
   let b1 = start-vector b0 1 1 1 in
+  let s1 = unfinished-data b1 in
   let (b2, _) = push-u8 b1 1 in
+  let s2 = unfinished-data b2 in
   let (b3, _) = end-vector b2 1 in
   outcome "layout_02_1xbyte_vector" [
-    expect "empty" b0 [],
-    expect "aligned to 4 bytes" b1 [0, 0, 0],
-    expect "element" b2 [1, 0, 0, 0],
+    expect-bytes "empty" s0 [],
+    expect-bytes "aligned to 4 bytes" s1 [0, 0, 0],
+    expect-bytes "element" s2 [1, 0, 0, 0],
     expect "length" b3 [1, 0, 0, 0, 1, 0, 0, 0] ]
 
 layout03-two-byte-vector: Unit -> Outcome
 layout03-two-byte-vector _ =
   let b1 = start-vector (new ()) 2 1 1 in
+  let s1 = unfinished-data b1 in
   let (b2, _) = push-u8 b1 1 in
+  let s2 = unfinished-data b2 in
   let (b3, _) = push-u8 b2 2 in
+  let s3 = unfinished-data b3 in
   let (b4, _) = end-vector b3 2 in
   outcome "layout_03_2xbyte_vector" [
-    expect "aligned" b1 [0, 0],
-    expect "first" b2 [1, 0, 0],
-    expect "second" b3 [2, 1, 0, 0],
+    expect-bytes "aligned" s1 [0, 0],
+    expect-bytes "first" s2 [1, 0, 0],
+    expect-bytes "second" s3 [2, 1, 0, 0],
     expect "length" b4 [2, 0, 0, 0, 2, 1, 0, 0] ]
 
 #[decreases(end - i)]
@@ -89,47 +101,55 @@ push-bytes-checked: Builder -> I64 -> I64 -> List I64 -> List (Option String) ->
 push-bytes-checked b i end gold acc =
   if i < end then
       let (b1, _) = push-u8 b i in
+      let s1 = unfinished-data b1 in
       let gold1 = Cons i gold in
-      push-bytes-checked b1 (wrapping-add-i64 i 1) end gold1 (Cons (expect "push" b1 gold1) acc)
+      push-bytes-checked b1 (wrapping-add-i64 i 1) end gold1 (Cons (expect-bytes "push" s1 gold1) acc)
     else (b, acc)
 
 layout03b-eleven-byte-vector-matches-builder-size: Unit -> Outcome
 layout03b-eleven-byte-vector-matches-builder-size _ =
   let b0 = start-vector (builder-with-capacity 12) 8 1 1 in
+  let s0 = unfinished-data b0 in
   let (b1, checks) = push-bytes-checked b0 1 9 Nil Nil in
   let (b2, _) = end-vector b1 8 in
   outcome "layout_03b_11xbyte_vector_matches_builder_size"
-    (Cons (expect "start" b0 []) (Cons (expect "end" b2 [8, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1]) checks))
+    (Cons (expect-bytes "start" s0 []) (Cons (expect "end" b2 [8, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1]) checks))
 
 layout04-one-uint16-vector: Unit -> Outcome
 layout04-one-uint16-vector _ =
   let b1 = start-vector (new ()) 1 2 2 in
+  let s1 = unfinished-data b1 in
   let (b2, _) = push-u16 b1 1 in
+  let s2 = unfinished-data b2 in
   let (b3, _) = end-vector b2 1 in
   outcome "layout_04_1xuint16_vector" [
-    expect "aligned" b1 [0, 0],
-    expect "element" b2 [1, 0, 0, 0],
+    expect-bytes "aligned" s1 [0, 0],
+    expect-bytes "element" s2 [1, 0, 0, 0],
     expect "length" b3 [1, 0, 0, 0, 1, 0, 0, 0] ]
 
 layout05-two-uint16-vector: Unit -> Outcome
 layout05-two-uint16-vector _ =
   let b1 = start-vector (new ()) 2 2 2 in
+  let s1 = unfinished-data b1 in
   let (b2, _) = push-u16 b1 43981 in
+  let s2 = unfinished-data b2 in
   let (b3, _) = push-u16 b2 56506 in
+  let s3 = unfinished-data b3 in
   let (b4, _) = end-vector b3 2 in
   outcome "layout_05_2xuint16_vector" [
-    expect "aligned" b1 [],
-    expect "first" b2 [205, 171],
-    expect "second" b3 [186, 220, 205, 171],
+    expect-bytes "aligned" s1 [],
+    expect-bytes "first" s2 [205, 171],
+    expect-bytes "second" s3 [186, 220, 205, 171],
     expect "length" b4 [2, 0, 0, 0, 186, 220, 205, 171] ]
 
 layout06-create-string: Unit -> Outcome
 layout06-create-string _ =
   let (b1, off0) = create-string (new ()) "foo" in
+  let s1 = unfinished-data b1 in
   let (b2, off1) = create-string b1 "moop" in
   outcome "layout_06_create_string" [
     expect-i64 "foo offset" off0 8,
-    expect "foo" b1 [3, 0, 0, 0, 102, 111, 111, 0],
+    expect-bytes "foo" s1 [3, 0, 0, 0, 102, 111, 111, 0],
     expect-i64 "moop offset" off1 20,
     expect "moop" b2 [4, 0, 0, 0, 109, 111, 111, 112, 0, 0, 0, 0, 3, 0, 0, 0, 102, 111, 111, 0] ]
 
@@ -143,29 +163,32 @@ layout06b-create-string-unicode _ =
 layout06c-create-byte-string: Unit -> Outcome
 layout06c-create-byte-string _ =
   let (b1, off0) = create-byte-string (new ()) (bytes-of [102, 111, 111]) in
+  let s1 = unfinished-data b1 in
   let (b2, off1) = create-byte-string b1 (bytes-of [109, 111, 111, 112]) in
   outcome "layout_06c_create_byte_string" [
     expect-i64 "foo offset" off0 8,
-    expect "foo" b1 [3, 0, 0, 0, 102, 111, 111, 0],
+    expect-bytes "foo" s1 [3, 0, 0, 0, 102, 111, 111, 0],
     expect-i64 "moop offset" off1 20,
     expect "moop" b2 [4, 0, 0, 0, 109, 111, 111, 112, 0, 0, 0, 0, 3, 0, 0, 0, 102, 111, 111, 0] ]
 
 layout07-empty-vtable: Unit -> Outcome
 layout07-empty-vtable _ =
   let (b1, off0) = start-table (new ()) in
+  let s1 = unfinished-data b1 in
   let (b2, _) = end-table b1 off0 in
   outcome "layout_07_empty_vtable" [
-    expect "started" b1 [],
+    expect-bytes "started" s1 [],
     expect "ended" b2 [4, 0, 4, 0, 4, 0, 0, 0] ]
 
 layout08-vtable-with-one-true-bool: Unit -> Outcome
 layout08-vtable-with-one-true-bool _ =
   let (b1, off0) = start-table (new ()) in
   let b2 = slot-bool b1 (fs 0) True False in
+  let s2 = unfinished-data b2 in
   let (b3, off1) = end-table b2 off0 in
   outcome "layout_08_vtable_with_one_true_bool" [
     expect-i64 "start" off0 0,
-    expect "slot" b2 [1],
+    expect-bytes "slot" s2 [1],
     expect-i64 "end" off1 8,
     expect "table" b3 [6, 0, 8, 0, 7, 0, 6, 0, 0, 0, 0, 0, 0, 1] ]
 
