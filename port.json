@@ -13,11 +13,11 @@
   "fetch": {"help": "download the crates competitors/Cargo.lock names, running none of them",
             "sandbox": "fetch", "script": "steps/fetch.sh"},
   "bench": {"help": "time the I64- and Nat-position readers and the Rust reference, built by the seed compiler",
-            "sandbox": "build", "script": "steps/bench.sh", "args": ["seed"]},
+            "sandbox": "build", "script": "steps/bench.sh", "args": ["seed"], "timing": true},
   "bench-stage3": {"help": "the same benches built by Stage 3",
-                   "sandbox": "build", "script": "steps/bench.sh", "args": ["stage3"]},
+                   "sandbox": "build", "script": "steps/bench.sh", "args": ["stage3"], "timing": true},
   "compare": {"help": "this library against Google's Rust and Python runtimes in one process; the record into bench/results/",
-              "sandbox": "build", "script": "steps/compare.sh",
+              "sandbox": "build", "script": "steps/compare.sh", "timing": true,
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]}
  }
 }

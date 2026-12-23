@@ -86,7 +86,7 @@ of the program, each of 21 rounds with one warm-up, timed only on chatg while it
 are paused:
 
 ```
-python3 ../cinch-ports/run.py compare --target girdwood
+run.py compare
 ```
 
 `--launches N` and `--rounds N` make a shorter trial, whose record stays preliminary.
@@ -120,7 +120,7 @@ looping inside Python took about two thirds of the time of the same calls made o
 through the route.
 
 The newest run, rendered from the newest record in `bench/results/` by
-`uv run ../cinch-ports/portbench/render.py .` after `python3 ../cinch-ports/run.py compare --target girdwood`
+`uv run ../cinch-ports/portbench/render.py .` after `run.py compare`
 (portbench/README.md says what a record holds and how the intervals and tests
 are computed):
 
@@ -180,21 +180,21 @@ buffer each pass; that figure also carries one route call per pass.
 
 ## Working here
 
-- **Cinch never runs on the workstation.** This repository is a Cinch Port made with the
-  [cinch-ports](https://github.com/pehr-net/cinch-ports) kit: its steps are the scripts in
-  `steps/`, declared in `port.json`, and the kit's `run.py`, with a cinch-ports checkout beside
-  this one, ships the files `port.json` names to the machine your runner sets aside and runs
-  each step there in the runner's sandbox (build: no network; fetch: no private network, runs
-  nothing it downloads). The kit's README, "Runners", says what a runner is and how to
-  configure one; name yours in `CINCH_PORTS_RUNNER`.
+- **Cinch never runs on the workstation.** `port.json` names the files that go to the machine
+  set aside for Cinch and the steps run there, each a script of this repository's in `steps/`,
+  run in the shipped tree inside a sandbox (build: no network; fetch: no private network, and
+  it runs nothing it downloads). A porting driver, `run.py`, ships the tree and runs a step
+  through the runner its user configures; each script reads the places it needs (`$CINCH`,
+  `$CINCH_PROJECT`, `$PORT_CACHE`, ...) from its environment, so it also runs by hand on such a
+  machine with those set.
 
   ```
-  python3 ../cinch-ports/run.py --list               # the steps
-  python3 ../cinch-ports/run.py test                 # the test suite on the seed compiler
-  python3 ../cinch-ports/run.py test -- --opt-level 2   # the same, optimised
-  python3 ../cinch-ports/run.py cinch -- check main.cinch   # any cinch command, in the shipped tree
-  python3 ../cinch-ports/run.py stage3               # the suite built by Stage 3, at --opt 2
-  python3 ../cinch-ports/run.py stage3 -- 0          # the same, unoptimised
+  run.py --list                    # the steps
+  run.py test                      # the test suite on the seed compiler
+  run.py test -- --opt-level 2     # the same, optimised
+  run.py cinch -- check main.cinch # any cinch command, in the shipped tree
+  run.py stage3                    # the suite built by Stage 3, at --opt 2
+  run.py stage3 -- 0               # the same, unoptimised
   ```
 
 - **The code compiles on both compilers**, the Rust seed (`test`) and Stage 3
@@ -227,9 +227,9 @@ buffer each pass; that figure also carries one route call per pass.
   `README.md`, "Rules for a compiler patch").
 
   ```
-  python3 ../cinch-ports/run.py fetch          # competitors/' and routes/crates' crates, once, for offline builds
-  python3 ../cinch-ports/run.py bench          # both and the Rust reference, 5 rounds, medians, on the seed
-  python3 ../cinch-ports/run.py bench-stage3   # the same, built by Stage 3
+  run.py fetch          # competitors/' and routes/crates' crates, once, for offline builds
+  run.py bench          # both and the Rust reference, 5 rounds, medians, on the seed (a timing step)
+  run.py bench-stage3   # the same, built by Stage 3
   ```
 
   The reference is the same workload written with the Rust `flatbuffers` crate (26.12.11,
@@ -281,5 +281,5 @@ buffer each pass; that figure also carries one route call per pass.
 | `compare.cinch`, `bench/compare.py`, `bench/routes.cinch` | Every library timed in one Stage 3 process, the medians ("Speed"), and the route calls that reach Rust and Python |
 | `routes/crates/` | The routes' bridge configuration (cinch-bindings' project/README.md, "Calling Rust and Python"), locked |
 | `bench/` | The reader workload (`monster-pass`), the `Nat`-position reader, `compare.py`, and `medians.py` (the reader benches' medians) |
-| `port.json`, `steps/` | What ships to the runner's machine and the steps run there (the porting driver's README, "port.json") |
+| `port.json`, `steps/` | What ships to the machine set aside for Cinch, and the steps run there |
 | `scratch/` | A run's leavings, ignored by git |
