@@ -28,27 +28,20 @@ OURS = "cinch-flatbuffers"
 WARMUP = 1
 # Which input each library's read trusts: cinch-flatbuffers proves every read in bounds and
 # Google's Rust runtime verifies the buffer whole first (`root::<Monster>`), so both read any
-# buffer safely; Python's package has no verifier, so its read trusts the buffer, as does the
-# Rust shim's (`root_unchecked`).
-INPUTS = {"read": {OURS: "verified", "flatbuffers-rs": "verified", "flatbuffers-py": "trusted",
-                   "flatbuffers-rs-shim": "trusted", "flatbuffers-py-shim": "trusted"}}
+# buffer safely; Python's package has no verifier, so its read trusts the buffer.
+INPUTS = {"read": {OURS: "verified", "flatbuffers-rs": "verified", "flatbuffers-py": "trusted"}}
 
 
 def implementations():
-    rs = record.crate_version(HERE.parent / "routes" / "crates" / "Cargo.lock", "flatbuffers")
-    py = record.dist_version("flatbuffers")
     return {
         OURS: {"role": "cinch", "package": OURS, "version": None},
-        "flatbuffers-rs": {"role": "rust", "package": "flatbuffers", "version": rs,
+        "flatbuffers-rs": {"role": "rust", "package": "flatbuffers",
+                           "version": record.crate_version(HERE.parent / "routes" / "crates" / "Cargo.lock", "flatbuffers"),
                            "via": "cinch-bindings' crates route, a call per pass or build: "
                                   "competitors' verified_work (root::<Monster>) and example_monster"},
-        "flatbuffers-py": {"role": "python", "package": "flatbuffers", "version": py,
+        "flatbuffers-py": {"role": "python", "package": "flatbuffers", "version": record.dist_version("flatbuffers"),
                            "via": "cinch-bindings' pypi route, call by call: the package's Table and Builder, "
                                   "as flatc --python's code calls them"},
-        "flatbuffers-rs-shim": {"role": "rust", "package": "flatbuffers", "version": rs, "variant": "shim",
-                                "via": "competitors' C ABI (cmp_flatbuffers_rs_*), the loop inside, root_unchecked"},
-        "flatbuffers-py-shim": {"role": "python", "package": "flatbuffers", "version": py, "variant": "shim",
-                                "via": "competitors' C ABI, CPython embedded by pyo3, the loop inside"},
     }
 
 
@@ -89,12 +82,12 @@ def main():
     wrong = {w: a for w, a in answers.items() if len(a) != 1}
     if wrong:
         sys.exit(f"the libraries disagree: {wrong}\n{out.stdout}")
-    print(f"{'workload':9} {'library':20} {'median ms':>10} {'x ' + OURS:>20}  answer")
+    print(f"{'workload':9} {'library':18} {'median ms':>10} {'x ' + OURS:>20}  answer")
     for workload, libraries in times.items():
         medians = {n: statistics.median(t) for n, t in libraries.items()}
         for name, ms in medians.items():
             ratio = ms / medians[OURS]
-            print(f"{workload:9} {name:20} {ms:10.2f} {ratio:20.2f}  {next(iter(answers[workload]))}", flush=True)
+            print(f"{workload:9} {name:18} {ms:10.2f} {ratio:20.2f}  {next(iter(answers[workload]))}", flush=True)
     if args.record:
         rounds = max(counts.values()) - WARMUP
         record.write(args.record, ctx, samples, rounds, INPUTS)

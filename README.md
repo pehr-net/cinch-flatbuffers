@@ -109,10 +109,10 @@ example holds, not the 50 the schema adds that it leaves out. The Python runtime
 `python3-flatbuffers`, older than the 26.12.11 this repository ports and the Rust crate runs;
 the record names its version.
 
-`flatbuffers-rs-shim` and `flatbuffers-py-shim` are the same two runtimes through C-ABI
-functions in `competitors/`, the loop inside one call, Rust's read unchecked
-(`root_unchecked`), CPython embedded by pyo3. They are variants, which the cross-port tally
-leaves out, kept for this one record to show what the routes and the verifier cost.
+The record of 2026-12-23T1533 also timed both runtimes through hand-written C-ABI shims, as
+variants: Rust's unchecked read (`root_unchecked`) matched this library's, and Python's read
+looping inside Python took about two thirds of the time of the same calls made one by one
+through the route.
 
 The newest run, rendered from the newest record in `bench/results/` by
 `uv run ../cinch-ports/portbench/render.py .` after `runner --compare`
@@ -169,7 +169,8 @@ is retained and released once per call. A builder that each call consumes (`data
 would take that away; it compiles on both compilers but Stage 3 frees a cell its caller
 still holds (the Cinch Patch Series' `stage3/0015`), and with that fixed the retains are
 still there until Stage 3 moves a last use rather than copying it. Against Rust's
-unchecked read (the shim), what is left of the read gap is bounds checking: every load is
+unchecked read (`--bench`'s `reference`, and the 2026-12-23T1533 record's shim), what is left
+of the read gap is bounds checking: every load is
 proved in bounds by a branch. Rust's read of untrusted input, its verifier then the reads,
 takes about seventeen times as long as this library's, since the verifier walks the whole
 buffer each pass; that figure also carries one route call per pass.
@@ -273,7 +274,7 @@ buffer each pass; that figure also carries one route call per pass.
 | `tests/` | The ported suite, one module per Rust test group, and `check` (outcomes, comparisons) |
 | `main.cinch` | Runs every test module. At the root, because the module root is the entry file's directory |
 | `gold/` | Buffers the C++ and Python builders wrote, and their schema |
-| `competitors/` | The Rust `flatbuffers` crate's side of the benches: the functions the `crates` route calls, the C-ABI shims, and the reader bench's `reference` program; built on the VM only |
+| `competitors/` | The Rust `flatbuffers` crate's side of the benches: the functions the `crates` route calls, and the reader bench's `reference` program; built on the VM only |
 | `compare.cinch`, `bench/compare.py`, `bench/routes.cinch` | Every library timed in one Stage 3 process, the medians ("Speed"), and the route calls that reach Rust and Python |
 | `routes/crates/` | The routes' bridge configuration (cinch-bindings' project/README.md, "Calling Rust and Python"), locked |
 | `bench/` | The reader workload (`monster-pass`), the `Nat`-position reader, and `compare.py` |

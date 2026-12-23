@@ -15,16 +15,12 @@
 --          builder, summing their finished lengths; then one more of each, adding every
 --          byte of both (tests/read's `example-monster`).
 --
--- The two `-shim` libraries are the same runtimes called through competitors/' C ABI, one
--- call per workload with the loop inside, Rust's read unchecked: kept as variants beside the
--- routes for one record, then dropped.
---
 -- Prints one line per workload, library and round: workload, library, nanoseconds, answer.
 -- The rounds interleave the libraries, so a disturbance on the machine reaches all of them.
 -- CPython starts and imports the Python runtime before the first round.
 --
 -- Exit status: 0 done; 2 this library's builder failed; 3 the Python runtime could not be
--- imported, by either way. A library that fails prints its answer as the most negative I64.
+-- imported. A library that fails prints its answer as the most negative I64.
 
 import bench/monster-pass
 import bench/routes
@@ -37,11 +33,6 @@ import flatbuffers/read
 import tests/read (example-monster)
 
 foreign import ccall "cinch_clock_monotonic_ns" now-ns: [IO] I64
-foreign import ccall "cmp_flatbuffers_rs_read" raw-rs-read: I64 -> I64 -> I64 -> I64 -> I64 -> [IO] I64
-foreign import ccall "cmp_flatbuffers_rs_build" raw-rs-build: I64 -> [IO] I64
-foreign import ccall "cmp_python_start" python-start: [IO] I64
-foreign import ccall "cmp_flatbuffers_py_read" raw-py-read: I64 -> I64 -> I64 -> I64 -> I64 -> [IO] I64
-foreign import ccall "cmp_flatbuffers_py_build" raw-py-build: I64 -> [IO] I64
 
 -- | The rounds run: the first warms the caches and the libraries' code.
 rounds-wanted: Nat
@@ -80,38 +71,15 @@ builds px k acc = if k == 0 then acc else case finished-data (example-monster px
 cinch-build: Unit -> I64
 cinch-build _ = add-bytes True (add-bytes False (builds False (nat-of build-count) 0))
 
--- | The shims' sides of each workload. One function per foreign import: Stage 3 calls one only
--- where it is named, with every argument, never as a value passed along. The buffers'
--- lengths are read after the call, so the bytes outlive it.
-shim-rs-read: Bytes -> Bytes -> [IO] I64
-shim-rs-read x y = do
-  r <- raw-rs-read (bytes-data x) (bytes-len-i64 x) (bytes-data y) (bytes-len-i64 y) read-passes
-  if 0 <= wrapping-add-i64 (bytes-len-i64 x) (bytes-len-i64 y) then r else failed
-
-shim-rs-build: Unit -> [IO] I64
-shim-rs-build _ = raw-rs-build build-count
-
-shim-py-read: Bytes -> Bytes -> [IO] I64
-shim-py-read x y = do
-  r <- raw-py-read (bytes-data x) (bytes-len-i64 x) (bytes-data y) (bytes-len-i64 y) read-passes
-  if 0 <= wrapping-add-i64 (bytes-len-i64 x) (bytes-len-i64 y) then r else failed
-
-shim-py-build: Unit -> [IO] I64
-shim-py-build _ = raw-py-build build-count
-
 one: String -> String -> Bytes -> Bytes -> [IO] I64
 one workload name x y =
   if workload == "read" then
     (if name == "cinch-flatbuffers" then spin x y False (nat-of read-passes) 0
       else if name == "flatbuffers-rs" then rs-read x y read-passes
-      else if name == "flatbuffers-py" then py-read x y read-passes
-      else if name == "flatbuffers-rs-shim" then shim-rs-read x y
-      else shim-py-read x y)
+      else py-read x y read-passes)
   else (if name == "cinch-flatbuffers" then cinch-build ()
       else if name == "flatbuffers-rs" then rs-build build-count
-      else if name == "flatbuffers-py" then py-build build-count
-      else if name == "flatbuffers-rs-shim" then shim-rs-build ()
-      else shim-py-build ())
+      else py-build build-count)
 
 timed: String -> String -> Bytes -> Bytes -> [IO] Unit
 timed workload name x y = do
@@ -132,9 +100,7 @@ each: String -> Bytes -> Bytes -> [IO] Unit
 each workload x y = do
   _ <- timed workload "cinch-flatbuffers" x y
   _ <- timed workload "flatbuffers-rs" x y
-  _ <- timed workload "flatbuffers-py" x y
-  _ <- timed workload "flatbuffers-rs-shim" x y
-  timed workload "flatbuffers-py-shim" x y
+  timed workload "flatbuffers-py" x y
 
 main: [IO] Int
 main = case finished-data (example-monster False) of
@@ -142,6 +108,5 @@ main = case finished-data (example-monster False) of
   Ok x -> case finished-data (example-monster True) of
     Err _ -> 2
     Ok y -> do
-      started <- python-start
       ready <- py-ready ()
-      if eq-i64 started 0 && ready then rounds rounds-wanted x y else 3
+      if ready then rounds rounds-wanted x y else 3
