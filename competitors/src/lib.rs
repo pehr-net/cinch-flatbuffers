@@ -1,16 +1,19 @@
-//! The workloads of cinch-flatbuffers' benches through the libraries it competes with, and the
-//! C functions compare.cinch calls to time them beside its own: Google's Rust runtime, the
-//! library this repository ports, and Google's Python runtime, through CPython embedded in the
-//! caller's process.
+//! Google's Rust runtime, the library this repository ports, on cinch-flatbuffers' workloads,
+//! and the hand-written C-ABI shims the routes are measured against.
+//!
+//! compare.cinch calls the crate through cinch-bindings' `crates` route (bench/routes.cinch):
+//! the plain functions a Rust program would write around it, [`verified_work`],
+//! [`example_monster`], [`byte_len`] and [`byte_sum`]. A verified pass checks the buffer whole
+//! with the crate's verifier (`root::<Monster>`) and then reads, so it reads any input, as
+//! Cinch's reader does by checking every load against the buffer's end. The C functions below
+//! run the same workloads behind a C ABI, the read unchecked (`root_unchecked`, `Table::get`, the
+//! floor a reader without checks reaches), and Google's Python runtime through CPython embedded
+//! in the caller's process.
 //!
 //! The example monster is built as `tests/read.cinch`'s `example-monster` builds it, call for
-//! call, and read as `bench/monster-pass.cinch`'s `work` reads it. The reads are the crate's
-//! unchecked ones (`root_unchecked`, `Table::get`), what code `flatc` generates runs once a
-//! buffer is trusted or verified; verification is not timed. Cinch's reader instead checks
-//! every load against the buffer's end, so this is the floor a reader without per-load checks
-//! reaches.
+//! call, and read as `bench/monster-pass.cinch`'s `work` reads it.
 //!
-//! Each workload is one C function with one contract, kept by compare.cinch's own side too:
+//! Each shim workload is one C function with one contract, kept by compare.cinch's own side too:
 //!
 //! - [`cmp_flatbuffers_rs_read`]: `passes` reads of the plain and the size-prefixed monster,
 //!   alternating from the plain one, each pass summing hp, mana (absent, so its default),
@@ -32,8 +35,8 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyModule};
 
 use flatbuffers::{
-    FlatBufferBuilder, Follow, ForwardsUOffset, Push, PushAlignment, Table, Vector, follow_cast_ref, root_unchecked,
-    size_prefixed_root_unchecked,
+    FlatBufferBuilder, Follow, ForwardsUOffset, InvalidFlatbuffer, Push, PushAlignment, SimpleToVerifyInSlice, Table,
+    Verifiable, Verifier, Vector, follow_cast_ref, root, root_unchecked, size_prefixed_root, size_prefixed_root_unchecked,
 };
 
 /// The schema's `Test` struct: `a: i16`, `b: i8`, one byte of padding, pushed aligned to 2.
@@ -76,6 +79,57 @@ impl<'a> Follow<'a> for Vec3 {
     type Inner = &'a Vec3;
     unsafe fn follow(buf: &'a [u8], loc: usize) -> &'a Vec3 {
         unsafe { follow_cast_ref::<Vec3>(buf, loc) }
+    }
+}
+
+// Each struct is checked as `flatc --rust` checks one: its bytes in the buffer at its alignment.
+impl Verifiable for Test {
+    fn run_verifier(v: &mut Verifier, pos: usize) -> Result<(), InvalidFlatbuffer> {
+        v.in_buffer::<Self>(pos)
+    }
+}
+
+impl SimpleToVerifyInSlice for Test {}
+
+impl Verifiable for Vec3 {
+    fn run_verifier(v: &mut Verifier, pos: usize) -> Result<(), InvalidFlatbuffer> {
+        v.in_buffer::<Self>(pos)
+    }
+}
+
+/// The schema's `Monster` table, as `flatc --rust` generates its reading side: a `Follow` onto
+/// the table, and a `Verifiable` that visits each field the example monster holds with its
+/// schema type, the union's `Monster` variant verified as a `Monster` in turn. The generated
+/// verifier also visits the 50 fields the example leaves out, each one vtable lookup, and the
+/// union's two other variants; this one does not.
+pub struct Monster<'a> {
+    pub tab: Table<'a>,
+}
+
+impl<'a> Follow<'a> for Monster<'a> {
+    type Inner = Monster<'a>;
+    unsafe fn follow(buf: &'a [u8], loc: usize) -> Monster<'a> {
+        Monster { tab: unsafe { Table::new(buf, loc) } }
+    }
+}
+
+impl Verifiable for Monster<'_> {
+    fn run_verifier(v: &mut Verifier, pos: usize) -> Result<(), InvalidFlatbuffer> {
+        v.visit_table(pos)?
+            .visit_field::<Vec3>("pos", slot(0), false)?
+            .visit_field::<i16>("mana", slot(1), false)?
+            .visit_field::<i16>("hp", slot(2), false)?
+            .visit_field::<ForwardsUOffset<&str>>("name", slot(3), true)?
+            .visit_field::<ForwardsUOffset<Vector<'_, u8>>>("inventory", slot(5), false)?
+            .visit_field::<u8>("color", slot(6), false)?
+            .visit_union::<u8, _>("test_type", slot(7), "test", slot(8), false, |key, v, pos| match key {
+                1 => v.verify_union_variant::<ForwardsUOffset<Monster>>("Any::Monster", pos),
+                _ => Ok(()),
+            })?
+            .visit_field::<ForwardsUOffset<Vector<'_, Test>>>("test4", slot(9), false)?
+            .visit_field::<ForwardsUOffset<Vector<'_, ForwardsUOffset<&str>>>>("testarrayofstring", slot(10), false)?
+            .finish();
+        Ok(())
     }
 }
 
@@ -146,8 +200,36 @@ fn i16_at(s: &[u8], at: usize) -> i64 {
 /// elements and the inventory's five bytes; 285.
 #[inline(never)]
 pub fn work(b: &[u8], prefixed: bool) -> i64 {
+    // SAFETY: the caller passes a well-formed monster, as the module says.
+    let t: Table = unsafe { if prefixed { size_prefixed_root_unchecked::<Table>(b) } else { root_unchecked::<Table>(b) } };
+    read_table(&t)
+}
+
+/// The length of `b`, for a route caller holding a built buffer.
+pub fn byte_len(b: &[u8]) -> i64 {
+    b.len() as i64
+}
+
+/// Every byte of `b` added, for a route caller holding a built buffer.
+pub fn byte_sum(b: &[u8]) -> i64 {
+    b.iter().map(|&x| x as i64).sum()
+}
+
+/// One pass through the crate's verifier: the buffer checked whole by `root::<Monster>` (or its
+/// size-prefixed form), then read as [`work`] reads it; [`FAILED`] when it does not verify.
+#[inline(never)]
+pub fn verified_work(b: &[u8], prefixed: bool) -> i64 {
+    let m = if prefixed { size_prefixed_root::<Monster>(b) } else { root::<Monster>(b) };
+    match m {
+        Ok(m) => read_table(&m.tab),
+        Err(_) => FAILED,
+    }
+}
+
+/// The fields a pass reads, from the monster's table `t`, which the caller has verified or
+/// trusts.
+fn read_table(t: &Table) -> i64 {
     unsafe {
-        let t: Table = if prefixed { size_prefixed_root_unchecked::<Table>(b) } else { root_unchecked::<Table>(b) };
         let hp = t.get::<i16>(slot(2), Some(100)).unwrap_or(0) as i64;
         let mana = t.get::<i16>(slot(1), Some(150)).unwrap_or(0) as i64;
         let a = t.get::<Vec3>(slot(0), None).map_or(0, |v| i16_at(&v.0, 26));

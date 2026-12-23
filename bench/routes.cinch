@@ -1,0 +1,310 @@
+-- | Google's Rust and Python FlatBuffers runtimes, as compare.cinch calls them: through
+-- cinch-bindings' `crates` and `pypi` routes (its project/README.md, "Calling Rust and
+-- Python"), each function declared below and called as declared, the way a Rust or a Python
+-- program calls this library.
+--
+-- Rust: competitors/' plain functions over the `flatbuffers` crate, one call per pass or
+-- build. A read is `verified_work`, which checks the buffer whole with the crate's verifier
+-- (`root::<Monster>`, or its size-prefixed form) before it reads; a build is
+-- `example_monster`, the crate's builder called as `flatc --rust`'s create functions call it.
+-- Python: the `flatbuffers` package's own `Table` and `Builder`, call by call, as the code
+-- `flatc --python` generates for Monster calls them (competitors/src/lib.rs's PYTHON writes the
+-- same calls out in Python). Python's package has no verifier, so its read trusts the buffer.
+--
+-- Each workload keeps compare.cinch's contract (bench/monster-pass.cinch's `work`, 285 a pass;
+-- tests/read's `example-monster`). A call that fails gives `failed-i64`, so the sums disagree
+-- and the run fails.
+
+import data/bytes
+import data/core
+import data/option
+import data/string
+import flatbuffers/build (nat-of)
+import route/held
+import route/py
+
+export rs-read, rs-build, py-read, py-build, py-ready
+
+-- Rust, by the `crates` route.
+foreign import ccall "flatbuffers_competitors::verified_work" rs-verified-work: Held -> I64 -> [IO] I64
+foreign import ccall "flatbuffers_competitors::example_monster" rs-example-monster: I64 -> [IO] Held
+foreign import ccall "flatbuffers_competitors::byte_len" byte-len: Held -> [IO] I64
+foreign import ccall "flatbuffers_competitors::byte_sum" byte-sum: Held -> [IO] I64
+
+-- Python's package, by the `pypi` route.
+foreign import ccall "py:importlib.import_module" import-module: Held -> [IO] Held
+foreign import ccall "py:getattr" get-attr: Held -> Held -> [IO] Held
+foreign import ccall "py:flatbuffers.encode.Get" encode-get: Held -> Held -> I64 -> [IO] I64
+foreign import ccall "py:flatbuffers.table.Table" table-new: Held -> I64 -> [IO] Held
+foreign import ccall "py:.Offset~table" table-offset: Held -> I64 -> [IO] I64
+foreign import ccall "py:.Get" table-get: Held -> Held -> I64 -> [IO] I64
+foreign import ccall "py:.Vector" table-vector: Held -> I64 -> [IO] I64
+foreign import ccall "py:flatbuffers.Builder" builder-new: I64 -> [IO] Held
+foreign import ccall "py:.CreateString" create-string: Held -> Held -> [IO] I64
+foreign import ccall "py:.StartObject" start-object: Held -> I64 -> [IO] Unit
+foreign import ccall "py:.EndObject" end-object: Held -> [IO] I64
+foreign import ccall "py:.StartVector" start-vector: Held -> I64 -> I64 -> I64 -> [IO] Unit
+foreign import ccall "py:.EndVector" end-vector: Held -> [IO] I64
+foreign import ccall "py:.Prep" prep: Held -> I64 -> I64 -> [IO] Unit
+foreign import ccall "py:.Pad" pad: Held -> I64 -> [IO] Unit
+foreign import ccall "py:.PrependInt8" prepend-i8: Held -> I64 -> [IO] Unit
+foreign import ccall "py:.PrependUint8" prepend-u8: Held -> I64 -> [IO] Unit
+foreign import ccall "py:.PrependInt16" prepend-i16: Held -> I64 -> [IO] Unit
+foreign import ccall "py:.PrependFloat32" prepend-f32: Held -> F64 -> [IO] Unit
+foreign import ccall "py:.PrependFloat64" prepend-f64: Held -> F64 -> [IO] Unit
+foreign import ccall "py:.Offset~builder" builder-offset: Held -> [IO] I64
+foreign import ccall "py:.PrependUOffsetTRelative" prepend-uoffset: Held -> I64 -> [IO] Unit
+foreign import ccall "py:.PrependUOffsetTRelativeSlot" slot-uoffset: Held -> I64 -> I64 -> I64 -> [IO] Unit
+foreign import ccall "py:.PrependInt16Slot" slot-i16: Held -> I64 -> I64 -> I64 -> [IO] Unit
+foreign import ccall "py:.PrependUint8Slot" slot-u8: Held -> I64 -> I64 -> I64 -> [IO] Unit
+foreign import ccall "py:.PrependStructSlot" slot-struct: Held -> I64 -> I64 -> I64 -> [IO] Unit
+foreign import ccall "py:.Finish" finish: Held -> I64 -> Held -> [IO] Unit
+foreign import ccall "py:.FinishSizePrefixed" finish-size-prefixed: Held -> I64 -> Held -> [IO] Unit
+foreign import ccall "py:.Output" output: Held -> [IO] Held
+foreign import ccall "py:sum" py-sum: Held -> [IO] I64
+
+-- Rust ------------------------------------------------------------------------------
+
+-- | `passes` verified reads, alternating the plain `x` and the size-prefixed `y`.
+rs-read: Bytes -> Bytes -> I64 -> [IO] I64
+rs-read x y passes = with-bytes x (\vx -> with-bytes y (\vy -> rs-passes vx vy 0 0 (nat-of passes)))
+
+rs-passes: Held -> Held -> I64 -> I64 -> Nat -> [IO] I64
+rs-passes a b prefixed acc k =
+  if k == 0 then acc
+    else do
+      r <- rs-verified-work a prefixed
+      rs-passes b a (if eq-i64 prefixed 0 then 1 else 0) (wrapping-add-i64 acc r) (k - 1)
+
+-- | `builds` monsters, alternating from the plain one, their lengths summed; then one more of
+-- each kind, every byte of both added.
+rs-build: I64 -> [IO] I64
+rs-build builds = do
+  n <- rs-builds 0 0 (nat-of builds)
+  a <- rs-bytes 0
+  b <- rs-bytes 1
+  wrapping-add-i64 n (wrapping-add-i64 a b)
+
+rs-builds: I64 -> I64 -> Nat -> [IO] I64
+rs-builds prefixed acc k =
+  if k == 0 then acc
+    else do
+      m <- rs-example-monster prefixed
+      n <- byte-len m
+      _ <- release m
+      rs-builds (if eq-i64 prefixed 0 then 1 else 0) (wrapping-add-i64 acc n) (k - 1)
+
+rs-bytes: I64 -> [IO] I64
+rs-bytes prefixed = do
+  m <- rs-example-monster prefixed
+  s <- byte-sum m
+  _ <- release m
+  s
+
+-- Python ----------------------------------------------------------------------------
+
+-- | True when the Python package imports.
+py-ready: Unit -> [IO] Bool
+py-ready _ = do
+  name <- py-str "flatbuffers"
+  m <- import-module name
+  ok <- held-ok m
+  _ <- release m
+  _ <- release name
+  ok
+
+-- | `passes` reads through the package's `Table`, alternating the plain `x` and the
+-- size-prefixed `y`.
+py-read: Bytes -> Bytes -> I64 -> [IO] I64
+py-read x y passes = do
+  bx <- py-bytes x
+  by <- py-bytes y
+  modname <- py-str "flatbuffers.number_types"
+  numbers <- import-module modname
+  i16name <- py-str "Int16Flags"
+  u8name <- py-str "Uint8Flags"
+  i16 <- get-attr numbers i16name
+  u8 <- get-attr numbers u8name
+  packname <- py-str "flatbuffers.packer"
+  packer <- import-module packname
+  uoname <- py-str "uoffset"
+  uoffset <- get-attr packer uoname
+  r <- py-passes uoffset i16 u8 bx by 0 0 (nat-of passes)
+  _ <- release uoffset
+  _ <- release uoname
+  _ <- release packer
+  _ <- release packname
+  _ <- release u8
+  _ <- release i16
+  _ <- release u8name
+  _ <- release i16name
+  _ <- release numbers
+  _ <- release modname
+  _ <- release by
+  _ <- release bx
+  r
+
+py-passes: Held -> Held -> Held -> Held -> Held -> I64 -> I64 -> Nat -> [IO] I64
+py-passes uoffset i16 u8 a b prefixed acc k =
+  if k == 0 then acc
+    else do
+      r <- py-work uoffset i16 u8 a prefixed
+      py-passes uoffset i16 u8 b a (if eq-i64 prefixed 0 then 1 else 0) (wrapping-add-i64 acc r) (k - 1)
+
+-- | A field's value through `tab.Get`, or `default` when the vtable has no entry for it.
+py-field: Held -> Held -> I64 -> I64 -> I64 -> [IO] I64
+py-field tab flags pos voff default = do
+  o <- table-offset tab voff
+  if eq-i64 o 0 then default else table-get tab flags (wrapping-add-i64 o pos)
+
+-- | One pass: what the generated `GetRootAs`, `Hp`, `Mana`, `Pos().Test3().A()`,
+-- `Inventory(j)` and `Test4(j).A()` call.
+py-work: Held -> Held -> Held -> Held -> I64 -> [IO] I64
+py-work uoffset i16 u8 buf prefixed = py-root uoffset i16 u8 buf (if eq-i64 prefixed 0 then 0 else 4)
+
+-- | The pass from the root offset at `off`, 4 when a size prefix comes first.
+py-root: Held -> Held -> Held -> Held -> I64 -> [IO] I64
+py-root uoffset i16 u8 buf off = do
+  root <- encode-get uoffset buf off
+  py-table i16 u8 buf (wrapping-add-i64 root off)
+
+py-table: Held -> Held -> Held -> I64 -> [IO] I64
+py-table i16 u8 buf pos = do
+  tab <- table-new buf pos
+  hp <- py-field tab i16 pos 8 100
+  mana <- py-field tab i16 pos 6 150
+  a <- py-field tab i16 (wrapping-add-i64 pos 26) 4 0
+  io <- table-offset tab 14
+  inv <- py-inventory tab u8 io
+  to <- table-offset tab 22
+  t <- py-test4 tab i16 to
+  _ <- release tab
+  wrapping-add-i64 (wrapping-add-i64 hp mana) (wrapping-add-i64 (wrapping-add-i64 a t) inv)
+
+py-inventory: Held -> Held -> I64 -> [IO] I64
+py-inventory tab u8 o =
+  if eq-i64 o 0 then 0
+    else do
+      v <- table-vector tab o
+      py-bytes-sum tab u8 v 0 0 5
+
+py-bytes-sum: Held -> Held -> I64 -> I64 -> I64 -> Nat -> [IO] I64
+py-bytes-sum tab u8 v j acc k =
+  if k == 0 then acc
+    else do
+      x <- table-get tab u8 (wrapping-add-i64 v j)
+      py-bytes-sum tab u8 v (wrapping-add-i64 j 1) (wrapping-add-i64 acc x) (k - 1)
+
+py-test4: Held -> Held -> I64 -> [IO] I64
+py-test4 tab i16 o =
+  if eq-i64 o 0 then 0
+    else do
+      v <- table-vector tab o
+      a <- table-get tab i16 v
+      b <- table-get tab i16 (wrapping-add-i64 v 4)
+      wrapping-add-i64 a b
+
+-- | `builds` monsters through the package's `Builder`, alternating from the plain one, their
+-- lengths summed; then one more of each kind, every byte of both added.
+py-build: I64 -> [IO] I64
+py-build builds = do
+  fred <- py-str "Fred"
+  name <- py-str "MyMonster"
+  s1 <- py-str "test1"
+  s2 <- py-str "test2"
+  ident <- py-bytes (string-to-bytes "MONS")
+  n <- py-builds fred name s1 s2 ident 0 0 (nat-of builds)
+  a <- py-monster-sum fred name s1 s2 ident 0
+  b <- py-monster-sum fred name s1 s2 ident 1
+  _ <- release ident
+  _ <- release s2
+  _ <- release s1
+  _ <- release name
+  _ <- release fred
+  wrapping-add-i64 n (wrapping-add-i64 a b)
+
+py-builds: Held -> Held -> Held -> Held -> Held -> I64 -> I64 -> Nat -> [IO] I64
+py-builds fred name s1 s2 ident prefixed acc k =
+  if k == 0 then acc
+    else do
+      b <- builder-new 1024
+      _ <- py-monster b fred name s1 s2 ident prefixed
+      out <- output b
+      n <- py-len out
+      _ <- release out
+      _ <- release b
+      py-builds fred name s1 s2 ident (if eq-i64 prefixed 0 then 1 else 0) (wrapping-add-i64 acc n) (k - 1)
+
+py-monster-sum: Held -> Held -> Held -> Held -> Held -> I64 -> [IO] I64
+py-monster-sum fred name s1 s2 ident prefixed = do
+  b <- builder-new 1024
+  _ <- py-monster b fred name s1 s2 ident prefixed
+  out <- output b
+  s <- py-sum out
+  _ <- release out
+  _ <- release b
+  s
+
+-- | `Test` laid out as the generated `CreateTest` lays it out.
+py-test: Held -> I64 -> I64 -> [IO] Unit
+py-test b a x = do
+  _ <- prep b 2 4
+  _ <- pad b 1
+  _ <- prepend-i8 b x
+  prepend-i16 b a
+
+-- | `Vec3` laid out as the generated `CreateVec3` lays it out; its offset.
+py-vec3: Held -> [IO] I64
+py-vec3 b = do
+  _ <- prep b 8 32
+  _ <- pad b 2
+  _ <- prep b 2 4
+  _ <- pad b 1
+  _ <- prepend-i8 b 6
+  _ <- prepend-i16 b 5
+  _ <- pad b 1
+  _ <- prepend-u8 b 2
+  _ <- prepend-f64 b (i64-to-f64 3)
+  _ <- pad b 4
+  _ <- prepend-f32 b (i64-to-f64 3)
+  _ <- prepend-f32 b (i64-to-f64 2)
+  _ <- prepend-f32 b (i64-to-f64 1)
+  builder-offset b
+
+-- | The example monster into the builder `b`, call for call as competitors/' PYTHON builds it.
+py-monster: Held -> Held -> Held -> Held -> Held -> Held -> I64 -> [IO] Unit
+py-monster b fred name s1 s2 ident prefixed = do
+  f <- create-string b fred
+  _ <- start-object b 62
+  _ <- slot-uoffset b 3 f 0
+  nested <- end-object b
+  _ <- start-vector b 1 5 1
+  _ <- prepend-u8 b 4
+  _ <- prepend-u8 b 3
+  _ <- prepend-u8 b 2
+  _ <- prepend-u8 b 1
+  _ <- prepend-u8 b 0
+  inv <- end-vector b
+  _ <- start-vector b 4 2 2
+  _ <- py-test b 30 40
+  _ <- py-test b 10 20
+  test4 <- end-vector b
+  nm <- create-string b name
+  t1 <- create-string b s1
+  t2 <- create-string b s2
+  _ <- start-vector b 4 2 4
+  _ <- prepend-uoffset b t2
+  _ <- prepend-uoffset b t1
+  strs <- end-vector b
+  _ <- start-object b 62
+  _ <- slot-i16 b 2 80 100
+  _ <- slot-uoffset b 3 nm 0
+  v <- py-vec3 b
+  _ <- slot-struct b 0 v 0
+  _ <- slot-u8 b 7 1 0
+  _ <- slot-uoffset b 8 nested 0
+  _ <- slot-uoffset b 5 inv 0
+  _ <- slot-uoffset b 9 test4 0
+  _ <- slot-uoffset b 10 strs 0
+  root <- end-object b
+  if eq-i64 prefixed 0 then finish b root ident else finish-size-prefixed b root ident
