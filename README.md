@@ -175,6 +175,20 @@ proved in bounds by a branch. Rust's read of untrusted input, its verifier then 
 takes about ten times as long as this library's (Rust built with fat LTO in one codegen unit), since the verifier walks the whole
 buffer each pass; that figure also carries one route call per pass.
 
+The verifier allocates once per table it enters, not once per field: its walk passes the
+bytes looked at, the tables and the depth as words, a check returns the new size or a code
+saying which test failed, and an error is built only when one does, so the way to `Ok`
+allocates nothing but one frame per table or vector of offsets. Strings are checked as UTF-8
+where they lie. By callgrind on `bench-verify.cinch` (200,000 verifications of the example
+monster, plain and size-prefixed alternating; `run.py callgrind`, Stage 3 with the series at
+`--opt 2`), that is 8,482 instructions a verification, against 162,555 when every step built
+its state, its result and its job list afresh, which reference counting and freeing made 75%
+of the cost. The same workload through Google's Rust verifier (`run.py callgrind --
+verify-rust`, `competitors/src/bin/verify.rs`) is 3,274, and it visits the fields the example
+leaves out too. Of ours, about a third is still reference counting (the schema's records as
+the walk reads them, and the frames), and 7% is the walk's bound, which reads the whole
+schema each time. Instruction counts on one machine and one buffer: directional.
+
 ## Working here
 
 - **Cinch never runs on the workstation.** `port.json` names the files that go to the machine
@@ -192,6 +206,7 @@ buffer each pass; that figure also carries one route call per pass.
   run.py cinch -- check main.cinch # any cinch command, in the shipped tree
   run.py stage3                    # the suite built by Stage 3, at --opt 2
   run.py stage3 -- 0               # the same, unoptimised
+run.py callgrind                 # where bench-verify's instructions go; `-- verify-rust`, Rust's
   ```
 
 - **The code compiles on both compilers**, the Rust seed (`test`) and Stage 3
@@ -274,7 +289,8 @@ buffer each pass; that figure also carries one route call per pass.
 | `tests/` | The ported suite, one module per Rust test group, and `check` (outcomes, comparisons) |
 | `main.cinch` | Runs every test module. At the root, because the module root is the entry file's directory |
 | `gold/` | Buffers the C++ and Python builders wrote, and their schema |
-| `competitors/` | The Rust `flatbuffers` crate's side of the benches: the functions the `crates` route calls, and the reader bench's `reference` program; built on the VM only |
+| `competitors/` | The Rust `flatbuffers` crate's side of the benches: the functions the `crates` route calls, the reader bench's `reference` program and the verifier's `verify`; built on the VM only |
+| `bench-verify.cinch` | The verifier alone, 200,000 verifications, for `run.py callgrind` |
 | `compare.cinch`, `bench/compare.py`, `bench/routes.cinch` | Every library timed in one Stage 3 process, the medians ("Speed"), and the route calls that reach Rust and Python |
 | `routes/crates/` | The routes' bridge configuration (cinch-bindings' project/README.md, "Calling Rust and Python"), locked |
 | `bench/` | The reader workload (`monster-pass`), the `Nat`-position reader, `compare.py`, and `medians.py` (the reader benches' medians) |

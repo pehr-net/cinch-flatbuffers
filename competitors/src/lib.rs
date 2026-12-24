@@ -236,5 +236,18 @@ pub fn read_passes(x: &[u8], y: &[u8], passes: i64) -> i64 {
     acc
 }
 
+/// How many of `passes` verifications by the crate's verifier succeed, alternating `x` (plain,
+/// `root::<Monster>`) and `y` (size-prefixed), nothing read: `bench-verify.cinch`'s workload.
+pub fn verify_passes(x: &[u8], y: &[u8], passes: i64) -> i64 {
+    let (mut a, mut b, mut prefixed, mut ok) = (x, y, false, 0i64);
+    for _ in 0..passes {
+        let m = if prefixed { size_prefixed_root::<Monster>(black_box(a)) } else { root::<Monster>(black_box(a)) };
+        ok += i64::from(black_box(m).is_ok());
+        std::mem::swap(&mut a, &mut b);
+        prefixed = !prefixed;
+    }
+    ok
+}
+
 /// What a verified pass returns when the buffer does not verify.
 pub const FAILED: i64 = i64::MIN;

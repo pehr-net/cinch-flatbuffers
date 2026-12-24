@@ -20,7 +20,7 @@ import flatbuffers/verify
 import tests/check
 import tests/read
 
-export verify-tests
+export verify-tests, monster-schema
 
 -- Monster's schema ---------------------------------------------------------------
 

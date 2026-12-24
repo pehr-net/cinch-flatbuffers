@@ -1,0 +1,30 @@
+-- | Speed of the verifier alone: 200,000 verifications of the example monster against its
+-- schema (tests/verify's `monster-schema`), alternating the plain and the size-prefixed
+-- buffer, counting the ones that verify. The schema is built once, as a caller would. The program to profile the verifier with
+-- (callgrind on the VM); bench-i64.cinch is the reader's.
+import data/core
+import data/result
+import flatbuffers/build
+import flatbuffers/error
+import flatbuffers/verify
+import tests/read
+import tests/verify
+
+one-if-ok: Result FbError Unit -> I64
+one-if-ok r = case r of
+  Ok _ -> 1
+  Err _ -> 0
+
+#[decreases(k)]
+verifies: Schema -> Bytes -> Bytes -> Bool -> Nat -> I64 -> I64
+verifies sc x y px k acc = if k == 0 then acc else
+  let r = if px then verify-size-prefixed y sc else verify x sc in
+  verifies sc x y (not px) (k - 1) (wrapping-add-i64 acc (one-if-ok r))
+
+-- | Exit 0 when every one of the 200,000 verifies.
+main: Int
+main = case finished-data (example-monster False) of
+  Err _ -> 2
+  Ok x -> case finished-data (example-monster True) of
+    Err _ -> 3
+    Ok y -> if eq-i64 (verifies monster-schema x y False 200000 0) 200000 then 0 else 1
