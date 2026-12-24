@@ -1,0 +1,22 @@
+-- | A `case decide` inside one arm of a match on an ordinary type, then an Option
+-- match in a later arm: the later arm's binder comes out as `$gadt_N`.
+import data/core (None, Option, Some)
+
+data Kind
+  | KA Nat
+  | KB Nat
+
+pick: Nat -> Option Nat
+pick x = if x < 10 then Some x else None
+
+value: Nat -> Kind -> Nat
+value lim k = case k of
+  KA w -> (case decide (w <= lim) of
+    Yes _ -> w
+    No _ -> 0)
+  KB w -> (case pick w of
+    Some n -> n + 1
+    None -> 0)
+
+main: Int
+main = if value 5 (KB 3) == 4 then 0 else 1

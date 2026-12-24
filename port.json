@@ -1,7 +1,7 @@
 {
  "port": "cinch-flatbuffers",
  "ship": ["port.json", "upstream.json", "main.cinch", "bench-i64.cinch", "bench-build.cinch", "bench-nat.cinch", "bench-verify.cinch",
-          "compare.cinch", "steps", "bench", "flatbuffers", "tests", "gold",
+          "compare.cinch", "steps", "bench", "flatbuffers", "tests", "proofs", "gold",
           "competitors/Cargo.toml", "competitors/Cargo.lock", "competitors/src",
           "routes/crates/Cargo.toml", "routes/crates/Cargo.lock"],
  "sources": {"cinch-bindings": {"ship": ["project"]}},
@@ -23,6 +23,16 @@
   "compare": {"help": "this library against Google's Rust and Python runtimes in one process, through the routes; the record into bench/results/; arguments go to bench/compare.py (--launches N, --rounds N)",
               "sandbox": "build", "script": "steps/compare.sh", "timing": true,
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]}
+ },
+ "proofs": {
+  "parser/verify-implies-safe-read": {
+   "claim": "every load flatbuffers/view makes is in bounds, each discharged by the extent its object's one check proved",
+   "status": "partial",
+   "tested": "that on a buffer verify accepts no per-object check in the view fails, so verify-walk reads it whole: tests/view.cinch runs the gold buffers, the example monster and every one-byte mutation of it that verifies",
+   "check": "proofs/check/verify-implies-safe-read.cinch",
+   "proved": ["flatbuffers/view.cinch"],
+   "false": "proofs/false/verify-implies-safe-read"
+  }
  },
  "benches": {"compare": {
   "subject": "read and build the FlatBuffers example message, its monster",

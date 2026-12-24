@@ -1,0 +1,69 @@
+-- | flatbuffers/view, whose loads are proved: the part of its claim that is tested.
+-- On every buffer `verify` accepts, no per-object check in the view fails: the gold
+-- buffers, the example monster as built here, and every one-byte mutation of it
+-- that verifies.
+
+import data/bytes as bytes
+import data/core (Err, List, Ok)
+import flatbuffers/build (
+  Builder, copy-bytes, finished-data, load-scalar, nat-of, store-scalar
+)
+import flatbuffers/verify (verify)
+import flatbuffers/view (verify-walk, walk)
+import tests/check (Outcome, expect-true, outcome)
+import tests/read (example-monster)
+import tests/verify (monster-schema)
+
+export view-tests
+
+-- | Whether the view reads `b` whole, given that it verifies; true when it does not
+-- verify.
+reads-if-verified: Bytes -> Bool
+reads-if-verified b = case verify b monster-schema of
+  Err _ -> True
+  Ok _ -> (case walk b monster-schema of
+    Ok _ -> True
+    Err _ -> False)
+
+-- | `bytes` with byte `i` raised by `d`, wrapping.
+mutated: Bytes -> I64 -> I64 -> Bytes
+mutated bytes i d =
+  let n = bytes/len-i64 bytes in
+  let out = bytes/new (nat-of n) in
+  let _ = copy-bytes out 0 bytes 0 n in
+  let _ = store-scalar out i 1 (bit-and-i64 (wrapping-add-i64 (load-scalar out i 1) d) 255) in
+  out
+
+-- | How many mutations at positions `i` to `n`, raised by `d`, verify but do not
+-- read whole through the view.
+#[decreases(n - i)]
+misses-at: Bytes -> I64 -> I64 -> I64 -> I64 -> I64
+misses-at bytes d i n bad =
+  if i < n then misses-at bytes d (wrapping-add-i64 i 1) n (if reads-if-verified (mutated bytes i d) then bad else wrapping-add-i64 bad 1)
+    else bad
+
+#[decreases(256 - d)]
+misses: Bytes -> I64 -> I64 -> I64
+misses bytes d bad =
+  if d < 256 then misses bytes (wrapping-add-i64 d 1) (misses-at bytes d 0 (bytes/len-i64 bytes) bad) else bad
+
+-- | The bytes a builder finished, or none.
+built-bytes: Builder -> Bytes
+built-bytes b = case finished-data b of
+  Ok bytes -> bytes
+  Err _ -> bytes/new 0
+
+verified-reads: Bytes -> Bool
+verified-reads b = case verify-walk b monster-schema of
+  Ok _ -> True
+  Err _ -> False
+
+view-tests: Bytes -> Bytes -> List Outcome
+view-tests cpp python =
+  let built = built-bytes (example-monster False) in
+  [ outcome "view_reads_every_verified_gold_buffer" [
+      expect-true "C++ gold verifies and reads" (verified-reads cpp),
+      expect-true "Python gold verifies and reads" (verified-reads python),
+      expect-true "built monster verifies and reads" (verified-reads built) ],
+    outcome "view_reads_every_one_byte_mutation_that_verifies" [
+      expect-true "no verified mutation fails a view check" (eq-i64 (misses built 1 0) 0) ] ]

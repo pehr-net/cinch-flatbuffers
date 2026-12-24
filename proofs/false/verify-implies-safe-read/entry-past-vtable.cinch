@@ -1,0 +1,20 @@
+-- | Must be refused: flatbuffers/view's field read with its bound one word too loose.
+-- The vtable entry at `slot` is read when `slot + 2 <= vl + 2`, so the last entry
+-- may lie two bytes past the vtable, and past the buffer.
+--
+-- The handle is declared here because a family carrying a proof cannot yet be
+-- imported (friction 65); it is flatbuffers/view's `Tab`, unchanged.
+import data/bytes as bytes
+
+data Tab (n: Nat)
+  | Tab: (t: Nat) -> (v: Nat) -> (vl: Nat) -> (ht: t + 4 <= n) -> (hv: v + vl <= n) -> Tab n
+
+ld16: (p + 2 <= bytes/len b) => (b: Bytes) -> (p: Nat) -> I64
+ld16 b p = bit-or-i64 (u8-to-i64 (bytes/get-u8 b p)) (wrapping-shl-i64 (u8-to-i64 (bytes/get-u8 b (p + 1))) (wrapping-i64-to-u32 8))
+
+entry-at: (b: Bytes) -> Tab (bytes/len b) -> Nat -> I64
+entry-at b tb slot = case tb of
+  Tab t v vl ht hv -> if slot + 2 <= vl + 2 then ld16 b (v + slot) else 0
+
+main: Int
+main = 0

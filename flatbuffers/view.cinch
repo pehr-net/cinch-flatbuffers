@@ -1,0 +1,310 @@
+-- | Reading a FlatBuffer with every load proved in bounds.
+--
+-- flatbuffers/read guards each load and answers 0 outside the buffer. This module
+-- instead checks each object once, on entry (a table, a string, a vector), and gives
+-- back a handle that carries the object's extent as an erased proof. Every load
+-- inside the object discharges its precondition from the handle, so none of them is
+-- guarded, and a build that trusts proofs (held/0044) emits none of their range tests.
+--
+-- The spec every handle states, apart from any guard in this module or in verify:
+-- a position `p` with `w` bytes inside a buffer of `n` bytes is `p + w <= n`, in
+-- `Nat`, where `n` is `bytes/len b`. Positions are `Nat` throughout, so no step can
+-- wrap.
+--
+-- What is proved and what is tested (port.json, "proofs",
+-- parser/verify-implies-safe-read):
+--
+-- * proved: every load this module makes is inside the buffer;
+-- * tested, not proved: on a buffer `verify` accepts, no per-object check here
+--   fails. `walk` turns a failed check into an error, and tests/view.cinch runs it
+--   on the example buffers and on every one-byte mutation that verifies.
+--
+-- The handles do not leave this module: a family carrying a proof cannot yet be
+-- used from another module (friction 15, Cinch patch 0056), so the exports are plain-typed.
+
+import data/bytes as bytes
+import data/core (Cons, Err, List, Nil, None, Ok, Option, Result, Some)
+import data/list (nth)
+import data/list as list
+import data/machine (
+  bit-or-i64, eq-i64, u32-to-i64, u8-to-i64, wrapping-add-i64, wrapping-i64-to-u32,
+  wrapping-shl-i64, wrapping-sub-i64
+)
+import data/nat as nat
+import data/string as string
+import function/combinators (fst, snd)
+import flatbuffers/build (field-slot, sign-extend-i32)
+import flatbuffers/error (ApparentSizeTooLarge, FbError, Misuse)
+import flatbuffers/verify (
+  EScalar, EString, EStruct, ETable, Elem, FScalar, FString, FStruct, FTable, FUnion, FVector,
+  Field, FieldType, Schema, verify
+)
+
+export walk, verify-walk
+
+-- Handles -----------------------------------------------------------------------
+
+-- | A table in a buffer of `n` bytes: its soffset (4 bytes at `t`) and its vtable
+-- (`vl` bytes at `v`, the length word included) lie inside.
+data Tab (n: Nat)
+  | Tab: (t: Nat) -> (v: Nat) -> (vl: Nat) -> (ht: t + 4 <= n) -> (hv: v + vl <= n) -> Tab n
+
+-- Loads under a stated bound -------------------------------------------------------
+
+ld8: (p + 1 <= bytes/len b) => (b: Bytes) -> (p: Nat) -> I64
+ld8 b p = u8-to-i64 (bytes/get-u8 b p)
+
+ld16: (p + 2 <= bytes/len b) => (b: Bytes) -> (p: Nat) -> I64
+ld16 b p = bit-or-i64 (u8-to-i64 (bytes/get-u8 b p)) (wrapping-shl-i64 (u8-to-i64 (bytes/get-u8 b (p + 1))) (wrapping-i64-to-u32 8))
+
+ld32: (p + 4 <= bytes/len b) => (b: Bytes) -> (p: Nat) -> I64
+ld32 b p = u32-to-i64 (bytes/load-le32 b p)
+
+ld64: (p + 8 <= bytes/len b) => (b: Bytes) -> (p: Nat) -> I64
+ld64 b p = bit-or-i64 (ld32 b p) (wrapping-shl-i64 (ld32 b (p + 4)) (wrapping-i64-to-u32 32))
+
+-- | A word read as a position; a negative word is 0.
+pos-of: I64 -> Nat
+pos-of x = if 0 <= x then nat/from-i64 x else 0
+
+-- The per-object checks ------------------------------------------------------------
+
+-- | The table at `t`: its soffset and vtable checked once.
+table-at: (b: Bytes) -> Nat -> Option (Tab (bytes/len b))
+table-at b t = case decide (t + 4 <= bytes/len b) of
+  No _ -> None
+  Yes ht ->
+    let vi = wrapping-sub-i64 (nat/to-i64 t) (sign-extend-i32 (ld32 b t)) in
+    if vi < 0 then None else
+    let v = nat/from-i64 vi in
+    case decide (v + 2 <= bytes/len b) of
+      No _ -> None
+      Yes _ ->
+        let vl = pos-of (ld16 b v) in
+        case decide (v + vl <= bytes/len b) of
+          No _ -> None
+          Yes hv -> Some (Tab t v vl ht hv)
+
+-- | The position of the field at vtable slot `slot`, or 0 when absent. The entry is
+-- read under the table's handle: `slot + 2 <= vl` puts it inside the vtable.
+field-at: (b: Bytes) -> Tab (bytes/len b) -> Nat -> Nat
+field-at b tb slot = case tb of
+  Tab t v vl ht hv ->
+    if slot + 2 <= vl then
+        let off = pos-of (ld16 b (v + slot)) in
+        if off == 0 then 0 else t + off
+      else 0
+
+-- | Where the offset at `p` refers to, when its 4 bytes are inside.
+target: (b: Bytes) -> Nat -> Option Nat
+target b p = case decide (p + 4 <= bytes/len b) of
+  Yes _ -> Some (p + pos-of (ld32 b p))
+  No _ -> None
+
+-- Reading ----------------------------------------------------------------------------
+
+-- | A scalar of `w` bytes at `p`, checked once; `w` is 1, 2, 4 or 8.
+scalar: (b: Bytes) -> Nat -> Nat -> Option I64
+scalar b p w = case decide (p + w <= bytes/len b) of
+  No _ -> None
+  Yes _ ->
+    if w == 1 then Some (ld8 b p)
+      else if w == 2 then Some (ld16 b p)
+      else if w == 4 then Some (ld32 b p)
+      else if w == 8 then Some (ld64 b p)
+      else None
+
+-- | The sum of `k` bytes from `p`, proved once for all of them.
+#[decreases(k)]
+sum-bytes: (p + k <= bytes/len b) => (b: Bytes) -> (p: Nat) -> (k: Nat) -> I64 -> I64
+sum-bytes b p k acc = if k == 0 then acc else sum-bytes b (p + 1) (k - 1) (wrapping-add-i64 acc (ld8 b p))
+
+-- | The string whose length word is at `s`: length, bytes and UTF-8 checked once.
+string-sum: (b: Bytes) -> Nat -> Option I64
+string-sum b s = case decide (s + 4 <= bytes/len b) of
+  No _ -> None
+  Yes _ ->
+    let kw = ld32 b s in
+    let k = pos-of kw in
+    case decide (s + 4 + k <= bytes/len b) of
+      No _ -> None
+      Yes _ ->
+        let out = bytes/new k in
+        let _ = bytes/copy-range out b 0 (s + 4) k in
+        case string/from-bytes out of
+          None -> None
+          Some _ -> Some (sum-bytes b (s + 4) k kw)
+
+-- | The vector whose length word is at `s`, of elements `w` bytes wide: its extent
+-- checked once; scalars of width 1, 2, 4 and 8 summed, structs counted.
+vector-sum: (b: Bytes) -> Nat -> Nat -> Option I64
+vector-sum b s w = case decide (s + 4 <= bytes/len b) of
+  No _ -> None
+  Yes _ ->
+    let cw = ld32 b s in
+    let c = pos-of cw in
+    if w == 1 then (case decide (s + 4 + c <= bytes/len b) of
+        Yes _ -> Some (sum-bytes b (s + 4) c 0)
+        No _ -> None)
+      else (case decide (s + 4 + w * c <= bytes/len b) of
+        Yes _ -> Some cw
+        No _ -> None)
+
+-- | The element count of the vector whose length word is at `s`, that word checked.
+count-at: (b: Bytes) -> Nat -> Option Nat
+count-at b s = case decide (s + 4 <= bytes/len b) of
+  Yes _ -> Some (pos-of (ld32 b s))
+  No _ -> None
+
+-- The walk ------------------------------------------------------------------------------
+
+-- | What the walk does next: a table to open (its index and position), or the `c`
+-- offsets from `e` of a vector of strings or of tables (of that index), each checked
+-- as it is read.
+data Task
+  | TOpen Nat Nat
+  | TStrings Nat Nat
+  | TTables Nat Nat Nat
+
+failed: Result FbError I64
+failed = Err (Misuse "a check in flatbuffers/view failed on this buffer")
+
+-- | Read every field `sc` names, depth first, adding each value read to `acc`.
+-- `fuel` bounds the walk (`walk-fuel`).
+#[decreases(fuel)]
+run-view: Bytes -> Schema -> List Task -> I64 -> Nat -> Result FbError I64
+run-view b sc tasks acc fuel = if fuel == 0 then Err ApparentSizeTooLarge else
+  case tasks of
+    Nil -> Ok acc
+    Cons task rest -> case task of
+      TStrings e c -> if c == 0 then run-view b sc rest acc (fuel - 1) else
+        (case target b e of
+          None -> failed
+          Some p -> (case string-sum b p of
+            None -> failed
+            Some x -> run-view b sc (Cons (TStrings (e + 4) (c - 1)) rest) (wrapping-add-i64 acc x) (fuel - 1)))
+      TTables t e c -> if c == 0 then run-view b sc rest acc (fuel - 1) else
+        (case target b e of
+          None -> failed
+          Some p -> run-view b sc (Cons (TOpen t p) (Cons (TTables t (e + 4) (c - 1)) rest)) acc (fuel - 1))
+      TOpen tidx pos -> (case table-at b pos of
+        None -> failed
+        Some tb -> (case nth tidx sc.stables of
+          None -> Err (Misuse "the schema names a table it does not define")
+          Some def -> (case fields b tb def.tfields acc Nil of
+            None -> failed
+            Some r -> (case r of
+              (acc1, more) -> run-view b sc (list/append more rest) acc1 (fuel - 1)))))
+
+-- | One table's fields: inline values read and added, nested strings and tables
+-- queued in field order. A union's discriminant is the field before it (verify's
+-- reading of `flatc`'s layout); a discriminant naming a table queues that table.
+fields: (b: Bytes) -> Tab (bytes/len b) -> List Field -> I64 -> List Task -> Option (I64, List Task)
+fields b tb fs acc out = case fs of
+  Nil -> Some (acc, out)
+  Cons f more ->
+    let p = field-at b tb (pos-of (field-slot f.fid)) in
+    if p == 0 then fields b tb more acc out else field-step b tb f p more acc out
+
+field-step: (b: Bytes) -> Tab (bytes/len b) -> Field -> Nat -> List Field -> I64 -> List Task -> Option (I64, List Task)
+field-step b tb f p more acc out = case f.ftype of
+  FUnion alts -> union-step b tb (field-at b tb (pos-of (field-slot (wrapping-sub-i64 f.fid 1)))) alts p more acc out
+  ty -> after-value b tb more acc out (field-value b p ty)
+
+-- | A union field at `p` whose discriminant is at `kp` (0 when absent).
+union-step: (b: Bytes) -> Tab (bytes/len b) -> Nat -> List (I64, Nat) -> Nat -> List Field -> I64 -> List Task -> Option (I64, List Task)
+union-step b tb kp alts p more acc out =
+  if kp == 0 then None else after-value b tb more acc out (union-value b kp alts p)
+
+-- | The discriminant at `kp`, added, and the table it names at `p`, queued.
+union-value: Bytes -> Nat -> List (I64, Nat) -> Nat -> Option (I64, List Task)
+union-value b kp alts p = case scalar b kp 1 of
+  None -> None
+  Some k -> (case union-table k alts of
+    None -> Some (k, Nil)
+    Some t -> (case table-value b p t of
+      None -> None
+      Some r -> Some (k, snd r)))
+
+-- | The fields after one whose value `r` gave a number and tasks.
+after-value: (b: Bytes) -> Tab (bytes/len b) -> List Field -> I64 -> List Task -> Option (I64, List Task) -> Option (I64, List Task)
+after-value b tb more acc out r = case r of
+  None -> None
+  Some v -> fields b tb more (wrapping-add-i64 acc (fst v)) (list/append out (snd v))
+
+-- | The table a union's discriminant `k` names, if any.
+union-table: I64 -> List (I64, Nat) -> Option Nat
+union-table k alts = case alts of
+  Nil -> None
+  Cons (key, t) rest -> if eq-i64 key k then Some t else union-table k rest
+
+-- | One present field's value at `p`: a number to add and tasks to queue.
+field-value: Bytes -> Nat -> FieldType -> Option (I64, List Task)
+field-value b p ty = case ty of
+  FScalar w -> (case scalar b p (pos-of w) of
+    Some x -> Some (x, Nil)
+    None -> None)
+  FStruct w -> struct-value b p w
+  FString -> (case target b p of
+    Some s -> (case string-sum b s of
+      Some x -> Some (x, Nil)
+      None -> None)
+    None -> None)
+  FTable t -> table-value b p t
+  FVector e -> (case target b p of
+    None -> None
+    Some s -> vector-value b s e)
+  FUnion _ -> None
+
+-- | An inline struct of `w` bytes at `p`, its extent checked; its width is its value.
+struct-value: Bytes -> Nat -> I64 -> Option (I64, List Task)
+struct-value b p w =
+  let k = pos-of w in
+  case decide (p + k <= bytes/len b) of
+    Yes _ -> Some (w, Nil)
+    No _ -> None
+
+-- | A table field's value: the table it refers to, queued.
+table-value: Bytes -> Nat -> Nat -> Option (I64, List Task)
+table-value b p t = case target b p of
+  Some s -> Some (0, Cons (TOpen t s) Nil)
+  None -> None
+
+-- | A vector field's value, its length word at `s`.
+vector-value: Bytes -> Nat -> Elem -> Option (I64, List Task)
+vector-value b s e = case e of
+  EScalar w -> (case vector-sum b s (pos-of w) of
+    Some x -> Some (x, Nil)
+    None -> None)
+  EStruct w -> (case vector-sum b s (pos-of w) of
+    Some x -> Some (x, Nil)
+    None -> None)
+  EString -> (case count-at b s of
+    Some n -> Some (0, Cons (TStrings (s + 4) n) Nil)
+    None -> None)
+  ETable t -> (case count-at b s of
+    Some n -> Some (0, Cons (TTables t (s + 4) n) Nil)
+    None -> None)
+
+-- | Read every field `sc` names from the root the offset at `at` refers to.
+walk-at: Bytes -> Schema -> Nat -> Result FbError I64
+walk-at b sc at = case target b at of
+  None -> failed
+  Some root -> run-view b sc (Cons (TOpen sc.sroot root) Nil) 0 (walk-fuel b)
+
+-- | The walk's bound: a task per byte of the buffer, four times over, is more than
+-- any buffer without a cycle needs; a cycle runs it out.
+walk-fuel: Bytes -> Nat
+walk-fuel b = 4 * bytes/len b + 16
+
+-- | Read every field `sc` names from a buffer, through proved loads only; an error
+-- when any per-object check fails.
+walk: Bytes -> Schema -> Result FbError I64
+walk b sc = walk-at b sc 0
+
+-- | Verify, then walk. On a buffer `verify` accepts the walk is expected never to
+-- fail: that is tested (tests/view.cinch), not proved.
+verify-walk: Bytes -> Schema -> Result FbError I64
+verify-walk b sc = case verify b sc of
+  Err e -> Err e
+  Ok _ -> walk b sc

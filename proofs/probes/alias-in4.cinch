@@ -1,0 +1,12 @@
+-- | The reader's own alias: a position with four bytes after it inside a buffer of n bytes.
+import data/core (None, Option, Some)
+
+type In4 (n: Nat) = { p: Nat | p + 4 <= n }
+
+at: (n: Nat) -> Nat -> Option (In4 n)
+at n p = if p + 4 <= n then Some p else None
+
+main: Int
+main = case at 16 3 of
+  Some _ -> 0
+  None -> 1

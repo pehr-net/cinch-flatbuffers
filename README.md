@@ -75,6 +75,42 @@ said `2 * id`, and calls eight small helpers (`pad-for`, `byte0`, `byte1`, `join
 `offset-to`, and in the reader `target-of`, `vtable-at`) where it wrote their arithmetic
 inline.
 
+### Reading a verified buffer through proved loads
+
+`flatbuffers/view` reads a buffer with every load proved in bounds. It checks each object
+once, on entry: a table's soffset and vtable, a string's length and bytes, a vector's
+extent. The check returns a handle, a value of an indexed type (`Tab n`, for a buffer of
+`n` bytes) whose fields carry the object's extent as a proof, so each load inside the
+object discharges its precondition from the handle and needs no guard of its own. The spec
+the handles state, apart from any guard: `w` bytes at position `p` lie inside a buffer of
+`n` bytes when `p + w <= n`, in `Nat`, so no step can wrap. `verify-walk` runs `verify`
+and then reads every field the schema names.
+
+What is proved, and what is only tested, is port.json's claim for the proof-set key
+`parser/verify-implies-safe-read`, marked partial:
+
+- **Proved:** every load `flatbuffers/view` makes is in bounds. Stage 3 discharges each load
+  as it builds `proofs/check/verify-implies-safe-read.cinch`.
+- **Tested, not proved:** that no per-object check in the view fails on a buffer `verify`
+  accepted. The facts `verify` establishes stay inside its loop and do not reach its caller.
+  `tests/view.cinch` reads the gold buffers, the example monster and every one-byte mutation
+  of it that verifies, and asserts that each is read whole. Proving it would take an
+  invariant carried through `verify`'s tail-recursive loop, which the prover cannot state
+  yet (the gap is with the prover session).
+- **Refused, as it must be:** the false programs in
+  `proofs/false/verify-implies-safe-read/`. One reads a vtable entry with its bound one
+  word too loose. The other reads a table's soffset before its one check.
+
+The handles stay inside `flatbuffers/view`, which exports plain-typed functions only: a
+type carrying a proof cannot yet be used from another module (friction 15, Cinch patch
+0056). A struct vector's elements are counted, not read: the loop that reads them would
+need `w * c` facts the prover does not take (`len * size`, with the prover session). Each
+bound is stated where it is used; a refinement alias indexed by `Nat` (`type In4 (n: Nat) =
+{ p: Nat | p + 4 <= n }`) checks on 078988572 and could name them once.
+
+The other keys of the parser and effects templates (`portbench/proof-sets.json` in
+cinch-ports) are not stated yet, and the tally counts them as unchecked.
+
 ## Speed
 
 cinch-flatbuffers is timed against the libraries it competes with inside one Cinch process
