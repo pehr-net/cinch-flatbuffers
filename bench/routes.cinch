@@ -15,16 +15,10 @@
 -- tests/read's `example-monster`). A call that fails gives `failed-i64`, so the sums disagree
 -- and the run fails.
 
-import data/bytes
-import data/core
-import data/option hiding (from-list)
-import data/string hiding (
-  compare, find-byte-from, find-substring-from, get-u8-at, load-le64-at, load-u128-at
-)
 import data/string as string
 import flatbuffers/build (nat-of)
-import route/held
-import route/py
+import route/held (Held, held-ok, release, with-bytes)
+import route/py (py-bytes, py-len, py-str)
 
 export rs-read, rs-build, py-read, py-build, py-ready
 

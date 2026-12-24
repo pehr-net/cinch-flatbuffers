@@ -2,13 +2,12 @@
 -- schema (tests/verify's `monster-schema`), alternating the plain and the size-prefixed
 -- buffer, counting the ones that verify. The schema is built once, as a caller would. The program to profile the verifier with
 -- (callgrind on the VM); bench-i64.cinch is the reader's.
-import data/core
-import data/result
-import flatbuffers/build
-import flatbuffers/error
-import flatbuffers/verify
-import tests/read
-import tests/verify
+import data/core (Err, Ok, Result)
+import flatbuffers/build (finished-data)
+import flatbuffers/error (FbError)
+import flatbuffers/verify (Schema, verify, verify-size-prefixed)
+import tests/read (example-monster)
+import tests/verify (monster-schema)
 
 one-if-ok: Result FbError Unit -> I64
 one-if-ok r = case r of

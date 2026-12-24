@@ -6,23 +6,26 @@
 -- reach. Monster's schema is gold/monster_test.fbs written as data, the
 -- fields these tests and the gold buffers use.
 
-import data/bytes
-import data/core
-import data/list
-import data/nat
-import data/option hiding (from-list, map)
-import data/result hiding (from, map)
-import data/string hiding (
-  Builder, compare, concat, find-byte-from, find-substring-from, from-i64, from-int,
-  get-u8-at, length, load-le64-at, load-u128-at
-)
+import data/bytes as bytes
+import data/core (Cons, Err, List, Nil, None, Ok, Option, Result, Some)
+import data/result (is-err)
+import data/string (String)
 import data/string as string
-import flatbuffers/build
-import flatbuffers/error
-import flatbuffers/read
-import flatbuffers/verify
-import tests/check
-import tests/read
+import flatbuffers/build (
+  Builder, builder-new, copy-bytes, create-byte-string, create-string, create-vector-offsets,
+  end-table, field-slot, finish, finished-data, load-scalar, nat-of, slot-i16, slot-offset,
+  slot-u64, slot-u8, start-table, store-scalar
+)
+import flatbuffers/error (FbError, error-kind, error-text)
+import flatbuffers/read (read-u32, read-u8, ref-pos, root-pos)
+import flatbuffers/verify (
+  EScalar, EString, EStruct, ETable, FScalar, FString, FStruct, FTable, FUnion, FVector,
+  Options, Schema, TableDef, field, required-field, verify, verify-size-prefixed, verify-with
+)
+import tests/check (Outcome, bytes-of, expect-true, outcome)
+import tests/read (
+  example-monster, hp-slot, monster-checks, name-slot, test-type-slot, testarrayofstring-slot
+)
 
 export verify-tests, monster-schema
 

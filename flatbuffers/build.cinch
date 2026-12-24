@@ -24,22 +24,20 @@
 -- A field is addressed by its vtable byte offset, `field-slot id` (4 + 2 *
 -- id), as the Rust builder's `slotoff` is.
 
-import data/bool
-import data/bytes
-import data/core
-import data/float
-import data/list
-import data/machine
-import data/nat
-import data/option hiding (from-list, map)
-import data/option as option
-import data/result hiding (from, map)
-import data/string hiding (
-  compare, concat, find-byte-from, find-substring-from, from-i64, from-int, get-u8-at, length,
-  load-le64-at, load-u128-at
+import data/bool (not)
+import data/bytes as bytes
+import data/core (Cons, Err, List, Nil, None, Ok, Option, Result, Some)
+import data/list (reverse)
+import data/machine (
+  bit-and-i64, bit-or-i64, eq-i64, f32-bits, f64-bits, le-i64, lt-i64, u32-to-i64, u8-to-i64,
+  wrapping-add-i64, wrapping-i64-to-u32, wrapping-i64-to-u64, wrapping-i64-to-u8,
+  wrapping-mul-i64, wrapping-shl-i64, wrapping-shr-i64, wrapping-sub-i64, wrapping-u64-to-i64
 )
+import data/nat as nat
+import data/option as option
+import data/string (String)
 import data/string as string
-import flatbuffers/error
+import flatbuffers/error (FbError, MissingRequiredField, Misuse, TooLarge)
 
 export Builder, builder-new, builder-with-capacity, field-slot
 export force-defaults, used-space, num-written-vtables

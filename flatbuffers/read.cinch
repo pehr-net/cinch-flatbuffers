@@ -10,17 +10,17 @@
 -- unverified buffer reads as garbage, never as a crash. Verify a buffer from
 -- an untrusted source first (flatbuffers/verify).
 
-import data/bool
-import data/bytes
-import data/core
-import data/float
-import data/machine
-import data/option hiding (from-list)
-import data/string hiding (
-  Builder, compare, find-byte-from, find-substring-from, get-u8-at, load-le64-at, load-u128-at
+import data/bool (not)
+import data/bytes as bytes
+import data/core (None, Option, Some)
+import data/machine (
+  bit-and-i64, eq-i64, f32-from-bits, f64-from-bits, le-i64, lt-i64, wrapping-add-i64,
+  wrapping-i64-to-u32, wrapping-i64-to-u64, wrapping-mul-i64, wrapping-shl-i64,
+  wrapping-shr-i64, wrapping-sub-i64
 )
+import data/string (String)
 import data/string as string
-import flatbuffers/build
+import flatbuffers/build (abs-of, copy-bytes, load-scalar, nat-of, offset-to, sign-extend-i32)
 
 export read-u8, read-i8, read-u16, read-i16, read-u32, read-i32, read-u64, read-i64, read-f32, read-f64, read-bool
 export root-pos, size-prefixed-root-pos, has-identifier

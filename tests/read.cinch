@@ -5,21 +5,23 @@
 -- run on the buffers the C++ and Python builders wrote (gold/) and on the one
 -- our builder writes. Field slots are those of gold/monster_test.fbs.
 
-import data/bytes
-import data/core
-import data/float
-import data/list
-import data/option hiding (from-list, map)
-import data/result hiding (from, map)
-import data/string hiding (
-  Builder, compare, concat, find-byte-from, find-substring-from, get-u8-at, length,
-  load-le64-at, load-u128-at
-)
+import data/bytes as bytes
+import data/core (Err, List, None, Ok, Option, Some)
+import data/machine (f64-from-bits)
+import data/string (String)
 import data/string as string
-import flatbuffers/build
-import flatbuffers/error
-import flatbuffers/read
-import tests/check
+import flatbuffers/build (
+  Builder, builder-new, create-string, create-vector-offsets, create-vector-scalars,
+  create-vector-structs, end-table, field-slot, finish, finish-size-prefixed, finished-data,
+  slot-i16, slot-offset, slot-struct, slot-u8, start-table, store-scalar
+)
+import flatbuffers/error (error-text)
+import flatbuffers/read (
+  field-pos, get-ref, get-scalar, get-signed, get-string, has-identifier, read-f32, read-f64,
+  read-i16, read-i8, read-u8, ref-pos, root-pos, size-prefixed-root-pos, string-at, vector-at,
+  vector-elem, vector-len
+)
+import tests/check (Outcome, expect-i64, expect-true, outcome)
 
 export read-tests, example-monster, monster-checks
 export pos-slot, mana-slot, hp-slot, name-slot, inventory-slot, test-type-slot, test-slot, test4-slot, testarrayofstring-slot

@@ -26,17 +26,15 @@
 -- Exit status: 0 done; 2 this library's builder failed; 3 the Python runtime could not be
 -- imported. A library that fails prints its answer as the most negative I64.
 
-import bench/monster-pass
-import bench/routes
-import data/bytes
-import data/core
-import data/string hiding (
-  Builder, compare, find-byte-from, find-substring-from, get-u8-at, load-le64-at, load-u128-at
-)
+import bench/monster-pass (spin)
+import bench/routes (py-build, py-read, py-ready, rs-build, rs-read)
+import data/bytes as bytes
+import data/core (Err, Ok)
+import data/string (String)
 import data/string as string
-import flatbuffers/build
+import flatbuffers/build (finished-data, nat-of)
 import flatbuffers/error (i64-text)
-import flatbuffers/read
+import flatbuffers/read (read-u8)
 import tests/read (example-monster)
 
 -- portbench's clocks, from portbench/clocks.rs (competitors/src/clocks.rs),

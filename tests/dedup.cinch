@@ -2,11 +2,12 @@
 -- runtime's integration tests (google/flatbuffers v26.12.11 at 2dd7856f4,
 -- tests/rust_usage_test/tests/integration_test.rs, Apache-2.0).
 
-import data/core
-import data/list
-import data/option hiding (map)
-import flatbuffers/build
-import tests/check
+import data/core (List)
+import flatbuffers/build (
+  Builder, builder-new, end-table, field-slot, num-written-vtables, slot-u32, slot-u64,
+  slot-u8, start-table
+)
+import tests/check (Outcome, expect, expect-true, outcome)
 
 export dedup-tests
 

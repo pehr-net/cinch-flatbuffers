@@ -7,9 +7,8 @@
 -- Upstream (upstream.json): google/flatbuffers v26.12.11 at 2dd7856f4,
 -- rust/flatbuffers/src/verifier.rs.
 
-import data/core
-import data/int
-import data/string hiding (from-i64)
+import data/int as int
+import data/string (String)
 import data/string as string
 
 export FbError (..), error-text, error-kind, i64-text

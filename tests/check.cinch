@@ -1,18 +1,13 @@
 -- | What every test module shares: an outcome per test, comparisons that say
 -- what differed, and bytes written from a list of integers.
 
-import data/bytes
-import data/core
-import data/list
-import data/nat
-import data/option hiding (from-list, map)
-import data/string hiding (
-  Builder, compare, concat, find-byte-from, find-substring-from, from-i64, from-int,
-  get-u8-at, length, load-le64-at, load-u128-at
-)
+import data/bytes as bytes
+import data/core (Cons, Err, List, Nil, None, Ok, Option, Result, Some)
+import data/nat as nat
+import data/string (String)
 import data/string as string
-import flatbuffers/build
-import flatbuffers/error
+import flatbuffers/build (Builder, load-scalar, nat-of, store-scalar, unfinished-data)
+import flatbuffers/error (FbError, error-text, i64-text)
 
 export Outcome (..), outcome, expect, expect-bytes, expect-i64, expect-true, expect-ok
 export bytes-of, list-of-bytes, show-bytes

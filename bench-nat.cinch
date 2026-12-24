@@ -2,10 +2,10 @@
 -- and whose loads take their bounds as evidence. Both readers are proved memory-safe;
 -- the gap between them is the price of exact positions, and a compiler change that
 -- widens it is not one to offer (upstream/README.md in cinch-arrow).
-import data/core
-import flatbuffers/build
-import tests/read
-import bench/nat-read
+import data/core (Err, Ok)
+import flatbuffers/build (finished-data)
+import tests/read (example-monster)
+import bench/nat-read (fieldz, followz, i16z, u8z)
 
 #[decreases(k)]
 inv-sum: Bytes -> Nat -> Nat -> I64 -> Nat -> I64

@@ -2,24 +2,19 @@
 -- count. Exit 0 when every test passed, 1 otherwise. Run it on the VM with
 -- `runner`.
 
-import data/bytes
-import data/core
-import data/list
-import data/option hiding (from-list, map)
-import data/string hiding (
-  compare, concat, find-byte-from, find-substring-from, get-u8-at, join, length, load-le64-at,
-  load-u128-at
-)
+import data/bytes as bytes
+import data/core (Cons, Err, List, Nil, None, Ok, Some)
+import data/list as list
+import data/string (String)
 import data/string as string
-import flatbuffers/error
-import tests/check
-import tests/dedup
-import tests/layout
-import tests/read
-import tests/verify
-import data/path
-import data/result hiding (from, map)
-import effect/file
+import flatbuffers/error (i64-text)
+import tests/check (Outcome)
+import tests/dedup (dedup-tests)
+import tests/layout (layout-tests)
+import tests/read (read-tests)
+import tests/verify (verify-tests)
+import data/path as path
+import effect/file as file
 
 say: String -> [IO] Unit
 say s = ioWrite (string/to-bytes (string/concat s "\n"))

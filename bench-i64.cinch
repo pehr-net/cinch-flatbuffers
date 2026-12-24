@@ -3,10 +3,10 @@
 -- bound), answering 0 past the buffer's end. `bench-nat.cinch` runs the same workload on
 -- a reader whose positions are exact `Nat`; `runner --bench` times the two
 -- together. The workload is bench/monster-pass.
-import data/core
-import flatbuffers/build
-import bench/monster-pass
-import tests/read
+import data/core (Err, Ok)
+import flatbuffers/build (finished-data)
+import bench/monster-pass (spin)
+import tests/read (example-monster)
 
 -- | Exit 0 when 2M passes sum to 285 each.
 main: Int

@@ -2,10 +2,10 @@
 -- alternating plain and size-prefixed, each in a new builder, their finished lengths
 -- summed. The program to profile the builder with (callgrind on the VM); compare.cinch
 -- times the same builds beside the Rust and Python runtimes.
-import data/core
-import data/bytes
-import flatbuffers/build
-import tests/read
+import data/core (Err, Ok)
+import data/bytes as bytes
+import flatbuffers/build (finished-data)
+import tests/read (example-monster)
 
 #[decreases(k)]
 builds: Bool -> Nat -> I64 -> I64

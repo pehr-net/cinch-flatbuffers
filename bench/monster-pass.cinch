@@ -3,9 +3,11 @@
 -- vector-of-struct elements and the inventory's five bytes, 285 in all. `bench-i64.cinch`
 -- times 2M passes in a process of their own; `compare.cinch` times them beside Google's
 -- Rust runtime, which runs the same passes (competitors/src/lib.rs).
-import data/core
-import flatbuffers/build
-import flatbuffers/read
+import flatbuffers/build (field-slot)
+import flatbuffers/read (
+  field-pos, get-signed, read-i16, read-u8, ref-pos, root-pos, size-prefixed-root-pos,
+  vector-elem
+)
 
 export work, spin
 

@@ -19,20 +19,20 @@
 -- to the apparent size, which `osize` caps, and the bookkeeping is bounded by
 -- `otables` times the widest table's field count: that sum is the loop's fuel.
 
-import data/bool
-import data/bytes
-import data/core
-import data/list
-import data/nat
-import data/option hiding (from-list, map)
-import data/result hiding (from, map)
-import data/string hiding (
-  Builder, compare, concat, find-byte-from, find-substring-from, from-i64, from-int,
-  get-u8-at, length, load-le64-at, load-u128-at
+import data/bool (not)
+import data/bytes as bytes
+import data/core (Cons, Err, List, Nil, None, Ok, Option, Result, Some)
+import data/list (nth)
+import data/list as list
+import data/nat as nat
+import data/string (String)
+import flatbuffers/build (field-slot, nat-of)
+import flatbuffers/error (
+  ApparentSizeTooLarge, DepthLimitReached, FbError, InconsistentUnion, MissingNullTerminator,
+  MissingRequiredField, Misuse, RangeOutOfBounds, SignedOffsetOutOfBounds, TooManyTables,
+  Unaligned, Utf8Error
 )
-import flatbuffers/build
-import flatbuffers/error
-import flatbuffers/read
+import flatbuffers/read (read-i32, read-u16, read-u32, read-u8)
 
 export Elem (..), FieldType (..), Field (..), TableDef (..), Schema (..), Options (..)
 export field, required-field, default-options

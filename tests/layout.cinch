@@ -3,13 +3,15 @@
 -- tests/rust_usage_test/tests/integration_test.rs, Apache-2.0). Each test
 -- keeps its Rust name and checks the same bytes after the same calls.
 
-import data/bytes
-import data/core
-import data/float
-import data/list
-import data/option hiding (from-list, map)
-import flatbuffers/build
-import tests/check
+import data/core (Cons, List, Nil, Option)
+import data/machine (f32-from-bits)
+import flatbuffers/build (
+  Builder, builder-new, builder-with-capacity, create-byte-string, create-string, end-table,
+  end-vector, field-slot, finish-minimal, force-defaults, push-bool, push-i16, push-i32,
+  push-i8, push-u16, push-u32, push-u64, push-u8, slot-bool, slot-f32, slot-i16, slot-i8,
+  slot-offset, slot-struct, slot-u8, start-table, start-vector, unfinished-data
+)
+import tests/check (Outcome, bytes-of, expect, expect-bytes, expect-i64, outcome)
 
 export layout-tests
 

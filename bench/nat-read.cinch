@@ -4,10 +4,13 @@
 -- evidence it builds (cinch-arrow friction item 35). Plain values, no `Result`, so
 -- nothing allocates. The `Nat` counterpart of flatbuffers/read for `bench-nat.cinch`;
 -- the shipped reader moves to `Nat` positions once they cost nothing.
-import data/core
-import data/bytes
-import data/machine
-import data/nat
+import data/core (None, Some)
+import data/bytes as bytes
+import data/machine (
+  bit-or-u16, i16-to-i64, i32-to-i64, u16-to-nat, u32-to-nat, u8-to-i64, wrapping-shl-u16,
+  wrapping-sub-i64, wrapping-u16-to-i16, wrapping-u32-to-i32, wrapping-u8-to-u16
+)
+import data/nat as nat
 
 export u8z, i16z, followz, fieldz
 
