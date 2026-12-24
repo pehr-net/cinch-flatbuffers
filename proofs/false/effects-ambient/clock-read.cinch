@@ -1,0 +1,7 @@
+-- | False purity: a root-pos that reads the clock, its type unchanged.
+-- The effects keys are read from clock-read/read.cinch.
+import data/bytes as bytes
+import proofs/false/effects-ambient/clock-read/read as changed
+
+main: [IO] Int
+main = if changed/root-pos (bytes/new 8) == 0 then 0 else 1

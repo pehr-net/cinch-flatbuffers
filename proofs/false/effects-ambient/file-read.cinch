@@ -1,0 +1,7 @@
+-- | False purity and false capability use: a root-pos that opens a file.
+-- The effects keys are read from file-read/read.cinch.
+import data/bytes as bytes
+import proofs/false/effects-ambient/file-read/read as changed
+
+main: [IO] Int
+main = if changed/root-pos (bytes/new 8) == 0 then 0 else 1

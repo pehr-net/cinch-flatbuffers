@@ -1,0 +1,10 @@
+-- | flatbuffers/read's root-pos through the C library's labs, which the claim's `foreign` list,
+-- empty, does not name.
+import flatbuffers/read as real
+
+export root-pos
+
+foreign import ccall "labs" c-labs: I64 -> [IO] I64
+
+root-pos: Bytes -> [IO] I64
+root-pos b = c-labs (real/root-pos b)

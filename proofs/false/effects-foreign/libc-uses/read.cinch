@@ -1,0 +1,13 @@
+-- | flatbuffers/read's root-pos through the C library's labs, named only in a `uses` clause.
+import flatbuffers/read as real
+
+export root-pos
+
+prim c-labs: I64 -> I64
+  unsafe llvm {
+    %r = call i64 @labs(i64 %0)
+    ret i64 %r
+  } uses (labs: I64 -> I64)
+
+root-pos: Bytes -> I64
+root-pos b = c-labs (real/root-pos b)
