@@ -1,17 +1,24 @@
 -- | The check of parser/verify-implies-safe-read: its build with Stage 3 discharges
 -- every load precondition in flatbuffers/view, whose handles carry each object's
--- extent, checked once. Run, it reads the example monster through `verify-walk`
--- and exits 0 when the walk read it whole.
+-- extent, checked once, and the precondition of `walk-accepted`, that the verifier
+-- accepted this buffer. Run, it reads the example monster through `verify-walk` and
+-- through `walk-accepted`, and exits 0 when both read it whole.
 
-import data/core (Err, Ok)
+import data/core (Err, Ok, Result)
 import flatbuffers/build (finished-data)
-import flatbuffers/view (verify-walk)
+import flatbuffers/error (FbError)
+import flatbuffers/view (accepts, verify-walk, walk-accepted)
 import tests/read (example-monster)
 import tests/verify (monster-schema)
+
+after-accepting: Result FbError I64 -> Int
+after-accepting r = case r of
+  Ok _ -> 0
+  Err _ -> 4
 
 main: Int
 main = case finished-data (example-monster False) of
   Err _ -> 2
   Ok bytes -> (case verify-walk bytes monster-schema of
-    Ok _ -> 0
+    Ok _ -> if accepts bytes monster-schema then after-accepting (walk-accepted bytes monster-schema) else 3
     Err _ -> 1)

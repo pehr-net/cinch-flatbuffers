@@ -1,0 +1,14 @@
+-- | Must be refused: a reader on one buffer after verifying another of the same length.
+import data/bytes as bytes
+import data/core (Err, Ok, Result)
+import flatbuffers/verify (Schema)
+import flatbuffers/view (accepts, walk-accepted)
+
+read-other: Bytes -> Bytes -> Schema -> I64
+read-other a b sc = if accepts a sc then (case walk-accepted b sc of
+    Ok n -> n
+    Err _ -> 0)
+  else 0
+
+main: Int
+main = if eq-i64 (read-other (bytes/new 8) (bytes/new 8) (Schema { stables = [], sroot = 0 })) 0 then 0 else 1

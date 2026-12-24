@@ -14,7 +14,8 @@
 -- What is proved and what is tested (port.json, "proofs",
 -- parser/verify-implies-safe-read):
 --
--- * proved: every load this module makes is inside the buffer;
+-- * proved: every load this module makes is inside the buffer, and `walk-accepted` is
+--   called only where the verifier accepted the buffer;
 -- * tested, not proved: on a buffer `verify` accepts, no per-object check here
 --   fails. `verify-walk` turns a failed check into an error, and tests/view.cinch runs
 --   it on the example buffers and on every one-byte mutation that verifies.
@@ -36,11 +37,11 @@ import function/combinators (fst, snd)
 import flatbuffers/build (field-slot, sign-extend-i32)
 import flatbuffers/error (ApparentSizeTooLarge, FbError, Misuse)
 import flatbuffers/verify (
-  EScalar, EString, EStruct, ETable, Elem, FScalar, FString, FStruct, FTable, FUnion, FVector,
-  Field, FieldType, Schema, default-options, fuel-for, verify
+  EScalar, EString, EStruct, ETable, Elem, FScalar, FString, FStruct, FTable, FUnion, FUnionVector,
+  FVector, Field, FieldType, Schema, default-options, fuel-for, verify
 )
 
-export verify-walk
+export accepts, walk-accepted, verify-walk
 
 -- Handles -----------------------------------------------------------------------
 
@@ -159,12 +160,13 @@ count-at b s = case decide (s + 4 <= bytes/len b) of
 -- The walk ------------------------------------------------------------------------------
 
 -- | What the walk does next: a table to open (its index and position), or the `c`
--- offsets from `e` of a vector of strings or of tables (of that index), each checked
--- as it is read.
+-- offsets from `e` of a vector of strings or of tables (of that index), or of a vector of
+-- unions with its discriminants from `k`, each checked as it is read.
 data Task
   | TOpen Nat Nat
   | TStrings Nat Nat
   | TTables Nat Nat Nat
+  | TUnions (List (I64, Nat)) Nat Nat Nat
 
 failed: Result FbError I64
 failed = Err (Misuse "a check in flatbuffers/view failed on this buffer")
@@ -187,6 +189,10 @@ run-view b sc tasks acc fuel = if fuel == 0 then Err ApparentSizeTooLarge else
         (case target-at b e of
           None -> failed
           Some p -> run-view b sc (Cons (TOpen t p) (Cons (TTables t (e + 4) (c - 1)) rest)) acc (fuel - 1))
+      TUnions alts k e c -> if c == 0 then run-view b sc rest acc (fuel - 1) else
+        (case union-value b k alts e of
+          None -> failed
+          Some r -> run-view b sc (list/append (snd r) (Cons (TUnions alts (k + 1) (e + 4) (c - 1)) rest)) (wrapping-add-i64 acc (fst r)) (fuel - 1))
       TOpen tidx pos -> (case table-at b pos of
         None -> failed
         Some tb -> (case nth tidx sc.stables of
@@ -209,6 +215,7 @@ fields b tb fs acc out = case fs of
 field-step: (b: Bytes) -> Tab (bytes/len b) -> Field -> Nat -> List Field -> I64 -> List Task -> Option (I64, List Task)
 field-step b tb f p more acc out = case f.ftype of
   FUnion alts -> union-step b tb (field-at b tb (pos-of (field-slot (wrapping-sub-i64 f.fid 1)))) alts p more acc out
+  FUnionVector alts -> after-value b tb more acc out (unions-value b (field-at b tb (pos-of (field-slot (wrapping-sub-i64 f.fid 1)))) alts p)
   ty -> after-value b tb more acc out (field-value b p ty)
 
 -- | A union field at `p` whose discriminant is at `kp` (0 when absent).
@@ -255,6 +262,20 @@ field-value b p ty = case ty of
     None -> None
     Some s -> vector-value b s e)
   FUnion _ -> None
+  FUnionVector _ -> None
+
+-- | A vector of unions: the offset at `kp` to its discriminants (0 when absent) and at `p`
+-- to its values, as many of each.
+unions-value: Bytes -> Nat -> List (I64, Nat) -> Nat -> Option (I64, List Task)
+unions-value b kp alts p = if kp == 0 then None else case target-at b kp of
+  None -> None
+  Some ks -> (case target-at b p of
+    None -> None
+    Some s -> (case count-at b ks of
+      None -> None
+      Some nk -> (case count-at b s of
+        None -> None
+        Some n -> if nk == n then Some (0, Cons (TUnions alts (ks + 4) (s + 4) n) Nil) else None)))
 
 -- | An inline struct of `w` bytes at `p`, its extent checked; its width is its value.
 struct-value: Bytes -> Nat -> I64 -> Option (I64, List Task)
@@ -294,6 +315,20 @@ walk-at: Bytes -> Schema -> Nat -> Result FbError I64
 walk-at b sc at = case target-at b at of
   None -> failed
   Some root -> run-view b sc (Cons (TOpen sc.sroot root) Nil) 0 (fuel-for default-options sc)
+
+-- | Whether `verify` accepts `b`: the fact `walk-accepted` asks of its caller.
+accepts: Bytes -> Schema -> Bool
+accepts b sc = case verify b sc of
+  Ok _ -> True
+  Err _ -> False
+
+-- | Read every field of a buffer the verifier accepted. The precondition is discharged by
+-- the branch of an `if accepts b sc`, on this buffer and this schema, so a caller that did
+-- not verify does not build. It is the caller's duty alone: no load here is proved from it.
+-- Each load is proved from its object's own check, which reads only `b` and its length, so
+-- a buffer written to after it was verified is still read inside its bounds.
+walk-accepted: (accepts b sc == True) => (b: Bytes) -> (sc: Schema) -> Result FbError I64
+walk-accepted b sc = walk-at b sc 0
 
 -- | Verify, then read every field `sc` names, through proved loads only; an error when
 -- `verify` refuses the buffer or a per-object check fails. On a buffer `verify` accepts

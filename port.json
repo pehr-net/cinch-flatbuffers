@@ -26,9 +26,9 @@
  },
  "proofs": {
   "parser/verify-implies-safe-read": {
-   "claim": "every load flatbuffers/view makes is in bounds, each discharged by the extent its object's one check proved",
+   "claim": "every load flatbuffers/view makes is in bounds, each discharged by the extent its object's one check proved, and its reader of accepted buffers (walk-accepted) cannot be called on a buffer the verifier did not accept: acceptance is its precondition, which the caller's own test discharges. Unproved: that verify's acceptance implies every per-object check passes, so the view repeats them. Limits: a nested buffer is verified as bytes, not as a buffer, and a union variant that is not a table is passed over",
    "status": "partial",
-   "tested": "that on a buffer verify accepts no per-object check in the view fails, so verify-walk reads it whole: tests/view.cinch runs the gold buffers, the example monster and every one-byte mutation of it that verifies",
+   "tested": "that on a buffer verify accepts no per-object check in the view fails, so verify-walk reads it whole: tests/view.cinch runs the gold buffers, tables shared many times over, and the example monster and a vector of unions with every one-byte mutation of each that verifies",
    "check": "proofs/check/verify-implies-safe-read.cinch",
    "proved": ["flatbuffers/view.cinch"],
    "false": "proofs/false/verify-implies-safe-read"

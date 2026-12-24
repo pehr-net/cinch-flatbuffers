@@ -53,7 +53,11 @@ data Elem
 -- inline, of so many bytes; the rest are offsets. A union field (`FUnion`)
 -- lists each discriminant whose value is a table, with that table's index;
 -- its discriminant is the field with the id before it, as `flatc` lays out a
--- union's two fields.
+-- union's two fields. A vector of unions (`FUnionVector`) is laid out the same way, a
+-- vector of discriminants and then one of offsets, of one length. A fixed-size array
+-- stands only inside a struct (`flatc` refuses one elsewhere), so the struct's bytes
+-- cover it. A nested buffer is a vector of bytes and verified as one: verify its bytes
+-- by themselves before reading them as a buffer.
 data FieldType
   | FScalar I64
   | FStruct I64
@@ -61,6 +65,7 @@ data FieldType
   | FTable Nat
   | FVector Elem
   | FUnion (List (I64, Nat))
+  | FUnionVector (List (I64, Nat))
 
 -- | A field: its name (for errors), its id in the schema, its type, and
 -- whether it is required.
@@ -202,6 +207,14 @@ lookup k alts = case alts of
   Nil -> None
   Cons (key, t) rest -> if eq-i64 key k then Some t else lookup k rest
 
+-- | The table the discriminant `k` names in the vector of unions `fs` holds.
+union-element: I64 -> List Field -> Option Nat
+union-element k fs = case fs of
+  Nil -> None
+  Cons f _ -> (case f.ftype of
+    FUnionVector alts -> lookup k alts
+    _ -> None)
+
 -- The walk ----------------------------------------------------------------------
 
 -- | What the walk returns to when the table or vector in hand is done: a mode
@@ -210,13 +223,15 @@ data Frame
   | Top
   | Resume I64 I64 I64 I64 (List Field) Frame
 
--- | One loop over the buffer, depth first. It is in one of three modes:
+-- | One loop over the buffer, depth first. It is in one of four modes:
 --
 -- * 0, in a table: `a` its position, `c` its vtable, `d` the vtable's length,
 --   `fs` the fields still to verify;
 -- * 1, in a vector of offsets: `a` the next element's offset, `c` how many
 --   are left, `d` a table's index, or -1 for strings;
--- * 2, opening the table at `a`, of index `d`.
+-- * 2, opening the table at `a`, of index `d`;
+-- * 3, in a vector of unions, the one field of `fs`: `a` the next element's offset, `c`
+--   how many are left, `d` the next element's discriminant.
 --
 -- `size`, `tables` and `depth` are the bytes looked at, the tables visited and
 -- those open. Entering a table or a vector of offsets pushes the mode in hand
@@ -261,6 +276,21 @@ run b o sc mode a c d fs stack size tables depth fuel = if fuel == 0 then Err Ap
             else
               let back = if 0 < c1 then Resume 1 a1 c1 d Nil stack else stack in
               run b o sc 2 at 0 d Nil back s1 tables depth (fuel - 1)
+    else if eq-i64 mode 3 then
+      if c <= 0 then (case stack of
+          Top -> Ok ()
+          Resume m a1 c1 d1 fs1 rest -> run b o sc m a1 c1 d1 fs1 rest size tables depth (fuel - 1))
+        else
+          let s1 = counted len o.osize size a 4 4 in
+          if s1 < 0 then fail s1 a 4 "u32" else
+          let a1 = wrapping-add-i64 a 4 in
+          let c1 = wrapping-sub-i64 c 1 in
+          let d1 = wrapping-add-i64 d 1 in
+          (case union-element (read-u8 b d) fs of
+            None -> run b o sc 3 a1 c1 d1 fs stack s1 tables depth (fuel - 1)
+            Some t ->
+              let back = if 0 < c1 then Resume 3 a1 c1 d1 fs stack else stack in
+              run b o sc 2 (wrapping-add-i64 a (read-u32 b a)) 0 (index-word t) Nil back s1 tables depth (fuel - 1))
     else case fs of
       Nil -> (case stack of
         Top -> Ok ()
@@ -289,6 +319,30 @@ run b o sc mode a c d fs stack size tables depth fuel = if fuel == 0 then Err Ap
                     let s4 = counted len o.osize s3 fp 4 4 in
                     if s4 < 0 then fail s4 fp 4 "u32" else
                     run b o sc 2 (wrapping-add-i64 fp (read-u32 b fp)) 0 (index-word t) Nil (Resume 0 a c d more stack) s4 tables depth (fuel - 1))
+          FUnionVector _ ->
+            let kslot = field-slot (wrapping-sub-i64 f.fid 1) in
+            let kt-at = wrapping-add-i64 c kslot in
+            let s2 = if kslot < d then counted len o.osize s1 kt-at 2 2 else s1 in
+            if s2 < 0 then fail s2 kt-at 2 "u16" else
+            let kp = if kslot < d then field-at b a kt-at else 0 in
+            if eq-i64 fp 0 && eq-i64 kp 0 then
+                (if f.frequired then Err (MissingRequiredField f.fname) else run b o sc 0 a c d more stack s2 tables depth (fuel - 1))
+              else if eq-i64 fp 0 || eq-i64 kp 0 then Err (InconsistentUnion f.fname)
+              else
+                let s3 = counted len o.osize s2 kp 4 4 in
+                if s3 < 0 then fail s3 kp 4 "u32" else
+                let kinds = wrapping-add-i64 kp (read-u32 b kp) in
+                let s4 = vector-counted b o.osize s3 kinds 1 1 in
+                if s4 < 0 then vector-fail b s4 kinds 1 "u8" else
+                let s5 = counted len o.osize s4 fp 4 4 in
+                if s5 < 0 then fail s5 fp 4 "u32" else
+                let at = wrapping-add-i64 fp (read-u32 b fp) in
+                let s6 = vector-counted b o.osize s5 at 4 4 in
+                if s6 < 0 then vector-fail b s6 at 4 "ForwardsUOffset" else
+                let n = read-u32 b at in
+                if not (eq-i64 n (read-u32 b kinds)) then Err (InconsistentUnion f.fname)
+                  else if n <= 0 then run b o sc 0 a c d more stack s6 tables depth (fuel - 1)
+                  else run b o sc 3 (wrapping-add-i64 at 4) n (wrapping-add-i64 kinds 4) (Cons f Nil) (Resume 0 a c d more stack) s6 tables depth (fuel - 1)
           ty ->
             if eq-i64 fp 0 then
                 (if f.frequired then Err (MissingRequiredField f.fname) else run b o sc 0 a c d more stack s1 tables depth (fuel - 1))
@@ -300,6 +354,7 @@ run b o sc mode a c d fs stack size tables depth fuel = if fuel == 0 then Err Ap
                   let s2 = counted len o.osize s1 fp n 1 in
                   if s2 < 0 then fail s2 fp n "" else run b o sc 0 a c d more stack s2 tables depth (fuel - 1)
                 FUnion _ -> Err (Misuse "a union is verified as a table's field")
+                FUnionVector _ -> Err (Misuse "a vector of unions is verified as a table's field")
                 _ ->
                   let s2 = counted len o.osize s1 fp 4 4 in
                   if s2 < 0 then fail s2 fp 4 "u32" else

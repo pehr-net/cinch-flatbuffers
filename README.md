@@ -34,7 +34,9 @@ which this repository does not take. A table is read and verified through a sche
 | Reader: scalars, tables by vtable slot, strings, vectors, root, identifier | Written | The Rust suite's monster check on the C++ and Python gold buffers and on our builder's monster, plain and size-prefixed (`tests/read.cinch`) |
 | Verifier, schema as data: Rust's checks, limits, defaults and error variants | Written | The Rust suite's four verifier tests (every one-byte mutation of the example, too many tables, apparent size, depth) at the same thresholds, the gold buffers, and one test per error kind the Rust tests do not reach (`tests/verify.cinch`) |
 | Round-trip fuzzing with a seeded generator | Next | The Rust suite's `roundtrip_*` groups |
-| Vectors of unions, nested flatbuffers, fixed-size arrays in the verifier | Not yet | |
+| Vectors of unions in the verifier, for the variants that are tables | Written | The C++ runtime's rules, which Rust does not support: its `union_vector.fbs` tables, unequal and missing vectors, an element outside the buffer (`tests/verify.cinch`) |
+| Fixed-size arrays | Covered by `FStruct` | `flatc` allows one only inside a struct, whose bytes are checked as one |
+| Nested flatbuffers in the verifier | As bytes only, as in Rust | Verify the bytes by themselves before reading them as a buffer |
 
 51 tests, all passing on the VM at `--opt-level` 0 and 2.
 
@@ -91,26 +93,46 @@ What is proved, and what is only tested, is port.json's claim for the proof-set 
 
 - **Proved:** every load `flatbuffers/view` makes is in bounds. Stage 3 discharges each load
   as it builds `proofs/check/verify-implies-safe-read.cinch`.
+- **Proved of the caller:** a buffer the verifier did not accept is not read.
+  `walk-accepted b sc` has `accepts b sc == True` as its precondition, so a caller writes
+  `if accepts b sc then ... walk-accepted b sc ...` and the branch discharges it, on that
+  buffer and that schema. This is a duty on the caller only: no load is proved from it. A
+  `Bytes` can be written to after it is verified, which the fact does not see; a load stays
+  in bounds even then, because each object's check reads the buffer as it stands and a
+  buffer's length never changes.
 - **Tested, not proved:** that no per-object check in the view fails on a buffer `verify`
   accepted. The facts `verify` establishes stay inside its loop and do not reach its caller.
-  `tests/view.cinch` reads the gold buffers, the example monster and every one-byte mutation
-  of it that verifies, and asserts that each is read whole. Proving it would take an
+  `tests/view.cinch` reads the gold buffers, tables shared many times over, and the example
+  monster and a vector of unions with every one-byte mutation of each that verifies, and
+  asserts that each is read whole. Proving it would take an
   invariant carried through `verify`'s tail-recursive loop, which the prover cannot state
   yet (the gap is with the prover session).
 - **Refused, as it must be:** the false programs in
-  `proofs/false/verify-implies-safe-read/`. One reads a vtable entry with its bound one
-  word too loose. The other reads a table's soffset before its one check.
+  `proofs/false/verify-implies-safe-read/`: a vtable entry read with its bound one word too
+  loose, a table's soffset read before its one check, and a reader on a buffer nothing
+  verified, on another buffer than the one verified, and on one the verifier refused.
+- **Limits:** a nested flatbuffer is verified as a vector of bytes, as Rust does, and a
+  union's variant that is not a table is passed over.
 
 The handles stay inside `flatbuffers/view`, which exports plain-typed functions only: a
 type carrying a proof cannot yet be used from another module (friction 15, Cinch patch
-0056). A struct vector's elements are counted, not read: the loop that reads them would
+0056). With 0056 the view could export them, and a program could open a table once and read
+its own fields under that proof, instead of asking this module to walk the whole buffer. It
+would not by itself make `verify`'s acceptance imply the extents: that is the invariant above. A struct vector's elements are counted, not read: the loop that reads them would
 need `w * c` facts the prover does not take (`len * size`, with the prover session). Each
 bound is stated where it is used; a refinement alias indexed by `Nat` (`type In4 (n: Nat) =
 { p: Nat | p + 4 <= n }`) checks on 078988572 and could name them once.
 
+`parser/terminates` is claimed in full: verifying and reading end on every input. Cinch
+refuses a recursion it cannot show to end unless the function is marked `#[diverges]`, and
+`proofs/check/terminates.cinch` denies that marker to everything it reaches. Offsets are
+unsigned, so an object refers to itself or forward, never back; what a hostile buffer can do
+is refer to one table many times. The walk counts its steps and stops with
+`ApparentSizeTooLarge`, `TooManyTables` or `DepthLimitReached`.
+
 The other keys of the parser and effects templates (`portbench/proof-sets.json` in
 cinch-ports) are not stated yet, and the tally counts them as unchecked: `parser/bounds`,
-`no-fault`, `terminates`, `validator-matches-spec`, `round-trip`, `non-malleable`,
+`no-fault`, `validator-matches-spec`, `round-trip`, `non-malleable`,
 `single-fetch` and `bounded-resources`, and `effects/pure-core`, `capability-only`,
 `foreign-listed` and `bounded-writes`.
 

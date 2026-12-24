@@ -1,0 +1,14 @@
+-- | Must be refused: a reader on a buffer nothing verified. `walk-accepted` asks that the
+-- verifier accepted it, and no branch here says so.
+import data/bytes as bytes
+import data/core (Err, Ok, Result)
+import flatbuffers/verify (Schema)
+import flatbuffers/view (accepts, walk-accepted)
+
+read-all: Bytes -> Schema -> I64
+read-all b sc = case walk-accepted b sc of
+  Ok n -> n
+  Err _ -> 0
+
+main: Int
+main = if eq-i64 (read-all (bytes/new 8) (Schema { stables = [], sroot = 0 })) 0 then 0 else 1
