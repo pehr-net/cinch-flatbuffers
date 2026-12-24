@@ -50,7 +50,8 @@ read-every-way b =
   let refs = present (get-ref b t 4) in
   let flags = if has-identifier b "MONS" False || get-bool b t 4 False then 1 else 0 in
   let floats = (case get-f32 b t 4 0.0 of
-    _ -> if get-f64 b t 4 0.0 < 1.0 then 1 else 0) in
+    _ -> case get-f64 b t 4 0.0 of
+      _ -> 1) in
   wrapping-add-i64 (wrapping-add-i64 (wrapping-add-i64 ints vecs) (wrapping-add-i64 strs refs)) (wrapping-add-i64 flags floats)
 
 main: Int
