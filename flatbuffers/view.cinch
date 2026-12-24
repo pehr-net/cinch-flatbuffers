@@ -162,7 +162,8 @@ count-at b s = case decide (s + 4 <= bytes/len b) of
 -- | What the walk does next: a table to open (its index and position), or the `c`
 -- offsets from `e` of a vector of strings or of tables (of that index), or of a vector of
 -- unions with its discriminants from `k`, each checked as it is read.
-data Task
+-- Named `Job` because the seed takes any type named `Task` for its own linear one.
+data Job
   | TOpen Nat Nat
   | TStrings Nat Nat
   | TTables Nat Nat Nat
@@ -174,7 +175,7 @@ failed = Err (Misuse "a check in flatbuffers/view failed on this buffer")
 -- | Read every field `sc` names, depth first, adding each value read to `acc`.
 -- `fuel` bounds the walk (`walk-at`).
 #[decreases(fuel)]
-run-view: Bytes -> Schema -> List Task -> I64 -> Nat -> Result FbError I64
+run-view: Bytes -> Schema -> List Job -> I64 -> Nat -> Result FbError I64
 run-view b sc tasks acc fuel = if fuel == 0 then Err ApparentSizeTooLarge else
   case tasks of
     Nil -> Ok acc
@@ -205,26 +206,26 @@ run-view b sc tasks acc fuel = if fuel == 0 then Err ApparentSizeTooLarge else
 -- | One table's fields: inline values read and added, nested strings and tables
 -- queued in field order. A union's discriminant is the field before it (verify's
 -- reading of `flatc`'s layout); a discriminant naming a table queues that table.
-fields: (b: Bytes) -> Tab (bytes/len b) -> List Field -> I64 -> List Task -> Option (I64, List Task)
+fields: (b: Bytes) -> Tab (bytes/len b) -> List Field -> I64 -> List Job -> Option (I64, List Job)
 fields b tb fs acc out = case fs of
   Nil -> Some (acc, out)
   Cons f more ->
     let p = field-at b tb (pos-of (field-slot f.fid)) in
     if p == 0 then fields b tb more acc out else field-step b tb f p more acc out
 
-field-step: (b: Bytes) -> Tab (bytes/len b) -> Field -> Nat -> List Field -> I64 -> List Task -> Option (I64, List Task)
+field-step: (b: Bytes) -> Tab (bytes/len b) -> Field -> Nat -> List Field -> I64 -> List Job -> Option (I64, List Job)
 field-step b tb f p more acc out = case f.ftype of
   FUnion alts -> union-step b tb (field-at b tb (pos-of (field-slot (wrapping-sub-i64 f.fid 1)))) alts p more acc out
   FUnionVector alts -> after-value b tb more acc out (unions-value b (field-at b tb (pos-of (field-slot (wrapping-sub-i64 f.fid 1)))) alts p)
   ty -> after-value b tb more acc out (field-value b p ty)
 
 -- | A union field at `p` whose discriminant is at `kp` (0 when absent).
-union-step: (b: Bytes) -> Tab (bytes/len b) -> Nat -> List (I64, Nat) -> Nat -> List Field -> I64 -> List Task -> Option (I64, List Task)
+union-step: (b: Bytes) -> Tab (bytes/len b) -> Nat -> List (I64, Nat) -> Nat -> List Field -> I64 -> List Job -> Option (I64, List Job)
 union-step b tb kp alts p more acc out =
   if kp == 0 then None else after-value b tb more acc out (union-value b kp alts p)
 
 -- | The discriminant at `kp`, added, and the table it names at `p`, queued.
-union-value: Bytes -> Nat -> List (I64, Nat) -> Nat -> Option (I64, List Task)
+union-value: Bytes -> Nat -> List (I64, Nat) -> Nat -> Option (I64, List Job)
 union-value b kp alts p = case scalar b kp 1 of
   None -> None
   Some k -> (case union-table k alts of
@@ -234,7 +235,7 @@ union-value b kp alts p = case scalar b kp 1 of
       Some r -> Some (k, snd r)))
 
 -- | The fields after one whose value `r` gave a number and tasks.
-after-value: (b: Bytes) -> Tab (bytes/len b) -> List Field -> I64 -> List Task -> Option (I64, List Task) -> Option (I64, List Task)
+after-value: (b: Bytes) -> Tab (bytes/len b) -> List Field -> I64 -> List Job -> Option (I64, List Job) -> Option (I64, List Job)
 after-value b tb more acc out r = case r of
   None -> None
   Some v -> fields b tb more (wrapping-add-i64 acc (fst v)) (list/append out (snd v))
@@ -246,7 +247,7 @@ union-table k alts = case alts of
   Cons (key, t) rest -> if eq-i64 key k then Some t else union-table k rest
 
 -- | One present field's value at `p`: a number to add and tasks to queue.
-field-value: Bytes -> Nat -> FieldType -> Option (I64, List Task)
+field-value: Bytes -> Nat -> FieldType -> Option (I64, List Job)
 field-value b p ty = case ty of
   FScalar w -> (case scalar b p (pos-of w) of
     Some x -> Some (x, Nil)
@@ -266,7 +267,7 @@ field-value b p ty = case ty of
 
 -- | A vector of unions: the offset at `kp` to its discriminants (0 when absent) and at `p`
 -- to its values, as many of each.
-unions-value: Bytes -> Nat -> List (I64, Nat) -> Nat -> Option (I64, List Task)
+unions-value: Bytes -> Nat -> List (I64, Nat) -> Nat -> Option (I64, List Job)
 unions-value b kp alts p = if kp == 0 then None else case target-at b kp of
   None -> None
   Some ks -> (case target-at b p of
@@ -278,7 +279,7 @@ unions-value b kp alts p = if kp == 0 then None else case target-at b kp of
         Some n -> if nk == n then Some (0, Cons (TUnions alts (ks + 4) (s + 4) n) Nil) else None)))
 
 -- | An inline struct of `w` bytes at `p`, its extent checked; its width is its value.
-struct-value: Bytes -> Nat -> I64 -> Option (I64, List Task)
+struct-value: Bytes -> Nat -> I64 -> Option (I64, List Job)
 struct-value b p w =
   let k = pos-of w in
   case decide (p + k <= bytes/len b) of
@@ -286,13 +287,13 @@ struct-value b p w =
     No _ -> None
 
 -- | A table field's value: the table it refers to, queued.
-table-value: Bytes -> Nat -> Nat -> Option (I64, List Task)
+table-value: Bytes -> Nat -> Nat -> Option (I64, List Job)
 table-value b p t = case target-at b p of
   Some s -> Some (0, Cons (TOpen t s) Nil)
   None -> None
 
 -- | A vector field's value, its length word at `s`.
-vector-value: Bytes -> Nat -> Elem -> Option (I64, List Task)
+vector-value: Bytes -> Nat -> Elem -> Option (I64, List Job)
 vector-value b s e = case e of
   EScalar w -> (case vector-sum b s (pos-of w) of
     Some x -> Some (x, Nil)

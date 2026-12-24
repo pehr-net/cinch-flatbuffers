@@ -8,17 +8,6 @@ data Stack (d: Nat) (v: Nat)
   | InTable: (at: I64) -> (h: v <= d) -> Stack d v -> Stack (d + 1) v
   | InVector: (left: Nat) -> (h: v + 1 <= d) -> Stack d v -> Stack d (v + 1)
 
--- | The frames a stack holds are the tables and vectors its type counts.
-held: forall (d: Nat) (v: Nat). Stack d v -> { n: Nat | n == d + v }
-held s = case s of
-  Top -> 0
-  InTable _ _ rest -> 1 + held rest
-  InVector _ _ rest -> 1 + held rest
-
--- | So a stack under the limit holds at most twice as many.
-held-under: forall (v: Nat). (d <= lim, v <= d) => (lim: Nat) -> (d: Nat) -> Stack d v -> { n: Nat | n <= 2 * lim }
-held-under lim d s = held s
-
 -- The three modes of the walk over a script in place of a buffer: even opens a table, odd a
 -- vector, and 0 ends the one in hand.
 

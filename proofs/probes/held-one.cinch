@@ -1,0 +1,12 @@
+-- | A try at counting a typed stack's frames (frames.cinch): one index, the frames themselves.
+data Frames (n: Nat)
+  | Top: Frames 0
+  | Frame: I64 -> Frames k -> Frames (k + 1)
+
+held: forall (n: Nat). Frames n -> { m: Nat | m == n }
+held s = case s of
+  Top -> 0
+  Frame _ rest -> let r = held rest in r + 1
+
+main: Int
+main = 0
