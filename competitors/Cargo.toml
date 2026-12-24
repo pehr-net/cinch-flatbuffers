@@ -5,6 +5,8 @@
 #   it by cinch-bindings' `crates` route;
 # - the program `flatbuffers-competitors` (src/main.rs), the reader workload alone in its own
 #   process, which `the maintainers' runner --bench` times as `reference`.
+# - the program `verify` (src/bin/verify.rs), the verifier workload alone, which the callgrind
+#   step counts beside bench-verify.cinch.
 [package]
 name = "flatbuffers-competitors"
 version = "0.1.0"

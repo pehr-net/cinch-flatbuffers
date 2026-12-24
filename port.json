@@ -1,6 +1,6 @@
 {
  "port": "cinch-flatbuffers",
- "ship": ["port.json", "upstream.json", "main.cinch", "bench-i64.cinch", "bench-build.cinch", "bench-nat.cinch",
+ "ship": ["port.json", "upstream.json", "main.cinch", "bench-i64.cinch", "bench-build.cinch", "bench-nat.cinch", "bench-verify.cinch",
           "compare.cinch", "steps", "bench", "flatbuffers", "tests", "gold",
           "competitors/Cargo.toml", "competitors/Cargo.lock", "competitors/src",
           "routes/crates/Cargo.toml", "routes/crates/Cargo.lock"],
@@ -18,6 +18,8 @@
             "sandbox": "build", "script": "steps/bench.sh", "args": ["seed"], "timing": true},
   "bench-stage3": {"help": "the same benches built by Stage 3",
                    "sandbox": "build", "script": "steps/bench.sh", "args": ["stage3"], "timing": true},
+  "callgrind": {"help": "callgrind's instruction counts for a program built by Stage 3 at --opt 2; argument: its entry (bench-verify.cinch), or verify-rust for the same workload through Google's Rust verifier",
+                "sandbox": "build", "script": "steps/callgrind.sh"},
   "compare": {"help": "this library against Google's Rust and Python runtimes in one process, through the routes; the record into bench/results/; arguments go to bench/compare.py (--launches N, --rounds N)",
               "sandbox": "build", "script": "steps/compare.sh", "timing": true,
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]}
