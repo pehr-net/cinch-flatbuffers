@@ -1,0 +1,169 @@
+{
+ "date": "2026-12-24T16:58:50-0600",
+ "port_commit": "da53ab474",
+ "machine": "cinchb",
+ "opt": 2,
+ "compiler": {
+  "name": "Cinch Stage 3",
+  "upstream_rev": "dd48b48474aad47897522d8d913bd199ddaefb62",
+  "upstream_date": "2026-12-24",
+  "patches": [],
+  "tree_diff_sha256": null,
+  "stage3_sha256": "34daddd195625ed613a2c95cbb310ffd1e82a20e470bc2080ffb42f0abe835b3",
+  "driver_sha256": "b93744a48bc2e51349ec510b79d5c029804aa725e309d73d6a648676f80b4a82",
+  "driver_key": "d86863c60f5a43dc",
+  "target": "x86_64-pc-linux-gnu",
+  "llvm": "Ubuntu clang version 21.1.8 (6ubuntu1)",
+  "os": "Ubuntu 26.04.1 LTS"
+ },
+ "claims": {
+  "effects/pure-core": {
+   "claim": "no export of flatbuffers/read, verify, view, build or error has an effect in its type, and the source of every module they reach, the standard library apart, holds no foreign import, no prim and no axiom. A store into a Bytes, the caller's included, shows in no type, so this says nothing of it",
+   "entry": "main.cinch",
+   "surface": [
+    "flatbuffers/read.cinch",
+    "flatbuffers/verify.cinch",
+    "flatbuffers/view.cinch",
+    "flatbuffers/build.cinch",
+    "flatbuffers/error.cinch"
+   ],
+   "foreign": null,
+   "trusts": null,
+   "outcome": "proved",
+   "reasons": [],
+   "files": {
+    "flatbuffers/build.cinch": "b5d5223a113ddc24757a03ec639b5edf1e4f9c8d",
+    "flatbuffers/error.cinch": "013056e5d910c6f1101e19808cf105eff5d12dbe",
+    "flatbuffers/read.cinch": "7b24fc79be928603c8a07dd978d4aea1283805e8",
+    "flatbuffers/verify.cinch": "995173a5eeabf7e4b21f0e8989a01ae1e1e149cd",
+    "flatbuffers/view.cinch": "6027cb18b9623cc49d89b3d10562573e0b5469ca",
+    "main.cinch": "66074c4271037c423bc7175488b1246d6c0d4465",
+    "proofs/false/effects-ambient/clock-read.cinch": "57304901e69fd481f755567fe0ed43a2a0b7050f",
+    "proofs/false/effects-ambient/clock-read/read.cinch": "2aa6b06596e1ffcd11f7e6750767d46455066bf0",
+    "proofs/false/effects-ambient/file-read.cinch": "2349134ab9bb621e590094612fe3b32086d68f5b",
+    "proofs/false/effects-ambient/file-read/read.cinch": "2cbc63c586a037fe99322e2793405c26279db510",
+    "tests/check.cinch": "c4697d37c67b430e2315d0cf7c80154f7295f655",
+    "tests/dedup.cinch": "46f272b1e5c8bf8fe5ed99f680e6b41a34d7b738",
+    "tests/layout.cinch": "36204a47886d49924c480da25245999b9e16b63f",
+    "tests/read.cinch": "7c2434282b46da32831e70ca9a02d9f1f268f3dc",
+    "tests/verify.cinch": "b19e8b4e0470dd423ade1ca2982b3dcc077ac350",
+    "tests/view.cinch": "3ab5c383d2149d2ca5d6fbd2816f5ea5557477d7"
+   },
+   "false": {
+    "proofs/false/effects-ambient/clock-read.cinch": "refused",
+    "proofs/false/effects-ambient/file-read.cinch": "refused"
+   }
+  },
+  "effects/capability-only": {
+   "claim": "no export of flatbuffers/read, verify, view, build or error does input or output, so none reaches a network, file, clock, environment or random source without a capability: the source of every module they reach, the standard library apart, holds no foreign import, no prim and no axiom",
+   "entry": "main.cinch",
+   "surface": [
+    "flatbuffers/read.cinch",
+    "flatbuffers/verify.cinch",
+    "flatbuffers/view.cinch",
+    "flatbuffers/build.cinch",
+    "flatbuffers/error.cinch"
+   ],
+   "foreign": null,
+   "trusts": null,
+   "outcome": "proved",
+   "reasons": [],
+   "files": {
+    "flatbuffers/build.cinch": "b5d5223a113ddc24757a03ec639b5edf1e4f9c8d",
+    "flatbuffers/error.cinch": "013056e5d910c6f1101e19808cf105eff5d12dbe",
+    "flatbuffers/read.cinch": "7b24fc79be928603c8a07dd978d4aea1283805e8",
+    "flatbuffers/verify.cinch": "995173a5eeabf7e4b21f0e8989a01ae1e1e149cd",
+    "flatbuffers/view.cinch": "6027cb18b9623cc49d89b3d10562573e0b5469ca",
+    "main.cinch": "66074c4271037c423bc7175488b1246d6c0d4465",
+    "proofs/false/effects-ambient/clock-read.cinch": "57304901e69fd481f755567fe0ed43a2a0b7050f",
+    "proofs/false/effects-ambient/clock-read/read.cinch": "2aa6b06596e1ffcd11f7e6750767d46455066bf0",
+    "proofs/false/effects-ambient/file-read.cinch": "2349134ab9bb621e590094612fe3b32086d68f5b",
+    "proofs/false/effects-ambient/file-read/read.cinch": "2cbc63c586a037fe99322e2793405c26279db510",
+    "tests/check.cinch": "c4697d37c67b430e2315d0cf7c80154f7295f655",
+    "tests/dedup.cinch": "46f272b1e5c8bf8fe5ed99f680e6b41a34d7b738",
+    "tests/layout.cinch": "36204a47886d49924c480da25245999b9e16b63f",
+    "tests/read.cinch": "7c2434282b46da32831e70ca9a02d9f1f268f3dc",
+    "tests/verify.cinch": "b19e8b4e0470dd423ade1ca2982b3dcc077ac350",
+    "tests/view.cinch": "3ab5c383d2149d2ca5d6fbd2816f5ea5557477d7"
+   },
+   "false": {
+    "proofs/false/effects-ambient/clock-read.cinch": "refused",
+    "proofs/false/effects-ambient/file-read.cinch": "refused"
+   }
+  },
+  "effects/foreign-listed": {
+   "claim": "flatbuffers/read, verify, view, build and error reach no C symbol, by a foreign import or from a prim; what the standard library calls is the compiler's",
+   "entry": "main.cinch",
+   "surface": [
+    "flatbuffers/read.cinch",
+    "flatbuffers/verify.cinch",
+    "flatbuffers/view.cinch",
+    "flatbuffers/build.cinch",
+    "flatbuffers/error.cinch"
+   ],
+   "foreign": [],
+   "trusts": null,
+   "outcome": "proved",
+   "reasons": [],
+   "files": {
+    "flatbuffers/build.cinch": "b5d5223a113ddc24757a03ec639b5edf1e4f9c8d",
+    "flatbuffers/error.cinch": "013056e5d910c6f1101e19808cf105eff5d12dbe",
+    "flatbuffers/read.cinch": "7b24fc79be928603c8a07dd978d4aea1283805e8",
+    "flatbuffers/verify.cinch": "995173a5eeabf7e4b21f0e8989a01ae1e1e149cd",
+    "flatbuffers/view.cinch": "6027cb18b9623cc49d89b3d10562573e0b5469ca",
+    "main.cinch": "66074c4271037c423bc7175488b1246d6c0d4465",
+    "proofs/false/effects-foreign/libc-import.cinch": "86e507b55e1a4b93a82118ee9002b540405b97d4",
+    "proofs/false/effects-foreign/libc-import/read.cinch": "db46f93fb256eca244aa7579e33c30b486edfb0e",
+    "proofs/false/effects-foreign/libc-uses.cinch": "d541b06663730648bdfe32b480ae0f0c531c9218",
+    "proofs/false/effects-foreign/libc-uses/read.cinch": "38c394e1da44e7c9eb3e50bc0406a054c2c24781",
+    "tests/check.cinch": "c4697d37c67b430e2315d0cf7c80154f7295f655",
+    "tests/dedup.cinch": "46f272b1e5c8bf8fe5ed99f680e6b41a34d7b738",
+    "tests/layout.cinch": "36204a47886d49924c480da25245999b9e16b63f",
+    "tests/read.cinch": "7c2434282b46da32831e70ca9a02d9f1f268f3dc",
+    "tests/verify.cinch": "b19e8b4e0470dd423ade1ca2982b3dcc077ac350",
+    "tests/view.cinch": "3ab5c383d2149d2ca5d6fbd2816f5ea5557477d7"
+   },
+   "false": {
+    "proofs/false/effects-foreign/libc-import.cinch": "refused",
+    "proofs/false/effects-foreign/libc-uses.cinch": "refused"
+   }
+  },
+  "parser/verify-implies-safe-read": {
+   "claim": "every load flatbuffers/view makes is in bounds, each discharged by the extent its object's one check proved, so it holds on a buffer nobody verified too. Unproved: that verify's acceptance implies every per-object check passes, so the view repeats them. Limits: a nested buffer is verified as bytes, not as a buffer, and a union variant that is not a table is passed over",
+   "check": "proofs/check/verify-implies-safe-read.cinch",
+   "built": true,
+   "obligations": null,
+   "files": {
+    "flatbuffers/view.cinch": "6027cb18b9623cc49d89b3d10562573e0b5469ca",
+    "proofs/check/verify-implies-safe-read.cinch": "e3f8631fde70dc0dc99d111fb87d610470a1a02c",
+    "proofs/false/verify-implies-safe-read/entry-past-vtable.cinch": "7b8dacd71e024c4ead17a473de84373d025cb9a7",
+    "proofs/false/verify-implies-safe-read/table-unchecked.cinch": "0dd4107e2e8050b057b187742d340df52894c04d"
+   },
+   "false": {
+    "proofs/false/verify-implies-safe-read/entry-past-vtable.cinch": "refused",
+    "proofs/false/verify-implies-safe-read/table-unchecked.cinch": "refused"
+   }
+  },
+  "parser/terminates": {
+   "claim": "verifying and reading end on every input: each loop in flatbuffers/verify, view, read and build descends a list or a measure the checker proves smaller (steps left, bytes left), and none is marked #[diverges]; offsets are unsigned, so one refers to itself or forward, and a walk that shared or self-referring offsets prolong ends with ApparentSizeTooLarge when its steps run out",
+   "check": "proofs/check/terminates.cinch",
+   "built": true,
+   "obligations": null,
+   "files": {
+    "flatbuffers/build.cinch": "b5d5223a113ddc24757a03ec639b5edf1e4f9c8d",
+    "flatbuffers/read.cinch": "7b24fc79be928603c8a07dd978d4aea1283805e8",
+    "flatbuffers/verify.cinch": "995173a5eeabf7e4b21f0e8989a01ae1e1e149cd",
+    "flatbuffers/view.cinch": "6027cb18b9623cc49d89b3d10562573e0b5469ca",
+    "proofs/check/terminates.cinch": "833f49dea6edfbfff5f7f7da7dd2bf1f0599a83f",
+    "proofs/false/terminates/free-table.cinch": "05f88fc07f80178eb259fac8487fc0b4d77362b4",
+    "proofs/false/terminates/self-offset.cinch": "59231bf5ec6b4fd3ee734b8ae4d1c7a8362a956f",
+    "proofs/false/terminates/utf8-no-progress.cinch": "12b3f82494e7832bee74245b2e2f00f259d1cec5"
+   },
+   "false": {
+    "proofs/false/terminates/free-table.cinch": "refused",
+    "proofs/false/terminates/self-offset.cinch": "refused",
+    "proofs/false/terminates/utf8-no-progress.cinch": "refused"
+   }
+  }
+ }
+}
