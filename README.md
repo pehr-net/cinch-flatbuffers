@@ -93,13 +93,12 @@ What is proved, and what is only tested, is port.json's claim for the proof-set 
 
 - **Proved:** every load `flatbuffers/view` makes is in bounds. Stage 3 discharges each load
   as it builds `proofs/check/verify-implies-safe-read.cinch`.
-- **Proved of the walk's caller:** a buffer the verifier did not accept is not walked.
-  `walk-accepted b sc` has `accepts b sc == True` as its precondition, and `verify-walk`, the
-  module's one export, discharges it with `if accepts b sc then ...`, on that buffer and that
-  schema. This is a duty on the caller only: no load is proved from it. A `Bytes` can be
-  written to after it is verified, which the fact does not see; a load stays in bounds even
-  then, because each object's check reads the buffer as it stands and a buffer's length never
-  changes.
+  It holds on a buffer nobody verified, and on one written to after it was verified: each
+  object's check reads the buffer as it stands, and a buffer's length never changes.
+- **Not stated:** that a caller verified the buffer first. A call to a function of ours gives
+  no fact when tested in an `if` (Cinch's reference 06), and a precondition naming one is
+  refused with `unknown name` errors on dd48b4847 (`proofs/probes/accept-nat-if.cinch`). Safety does
+  not rest on it, as above; what verifying first adds is that the walk is not cut short.
 - **Tested, not proved:** that no per-object check in the view fails on a buffer `verify`
   accepted. The facts `verify` establishes stay inside its loop and do not reach its caller.
   `tests/view.cinch` reads the gold buffers, tables shared many times over, and the example
@@ -109,15 +108,13 @@ What is proved, and what is only tested, is port.json's claim for the proof-set 
   yet (the gap is with the prover session).
 - **Refused, as it must be:** the false programs in
   `proofs/false/verify-implies-safe-read/`: a vtable entry read with its bound one word too
-  loose, a table's soffset read before its one check, and a reader on a buffer nothing
-  verified, on another buffer than the one verified, and on one the verifier refused.
+  loose, and a table's soffset read before its one check.
 - **Limits:** a nested flatbuffer is verified as a vector of bytes, as Rust does, and a
   union's variant that is not a table is passed over.
 
 The handles stay inside `flatbuffers/view`, which exports plain-typed functions only: a
 type carrying a proof cannot yet be used from another module (friction 15, Cinch patch
-0056), and neither can a function whose precondition names another function of its module,
-as `walk-accepted`'s does. With 0056 the view could export them, and a program could open a table once and read
+0056). With 0056 the view could export them, and a program could open a table once and read
 its own fields under that proof, instead of asking this module to walk the whole buffer. It
 would not by itself make `verify`'s acceptance imply the extents: that is the invariant above. A struct vector's elements are counted, not read: the loop that reads them would
 need `w * c` facts the prover does not take (`len * size`, with the prover session). Each

@@ -14,8 +14,8 @@
 -- What is proved and what is tested (port.json, "proofs",
 -- parser/verify-implies-safe-read):
 --
--- * proved: every load this module makes is inside the buffer, and `walk-accepted` is
---   called only where the verifier accepted the buffer;
+-- * proved: every load this module makes is inside the buffer, whether or not the buffer
+--   was verified, since each rests on its object's own check;
 -- * tested, not proved: on a buffer `verify` accepts, no per-object check here
 --   fails. `verify-walk` turns a failed check into an error, and tests/view.cinch runs
 --   it on the example buffers and on every one-byte mutation that verifies.
@@ -317,28 +317,10 @@ walk-at b sc at = case target-at b at of
   None -> failed
   Some root -> run-view b sc (Cons (TOpen sc.sroot root) Nil) 0 (fuel-for default-options sc)
 
--- | Whether `verify` accepts `b`: the fact `walk-accepted` asks of its caller.
-accepts: Bytes -> Schema -> Bool
-accepts b sc = case verify b sc of
-  Ok _ -> True
-  Err _ -> False
-
--- | Read every field of a buffer the verifier accepted. The precondition is discharged by
--- the branch of an `if accepts b sc`, on this buffer and this schema, so a call on a buffer
--- not verified does not build. No load here is proved from it: each is proved from its
--- object's own check, which reads only `b` and its length, so a buffer written to after it
--- was verified is still read inside its bounds. Kept in this module: Stage 3 exports no
--- function whose type names another function of its module (friction 15, Cinch patch 0056).
-walk-accepted: (accepts b sc == True) => (b: Bytes) -> (sc: Schema) -> Result FbError I64
-walk-accepted b sc = walk-at b sc 0
-
 -- | Verify, then read every field `sc` names, through proved loads only; an error when
 -- `verify` refuses the buffer or a per-object check fails. On a buffer `verify` accepts
--- the walk is expected never to fail: that is tested (tests/view.cinch), not proved. A
--- refused buffer is verified again for its error, so that the test the walk rests on is
--- the branch taken.
+-- the walk is expected never to fail: that is tested (tests/view.cinch), not proved.
 verify-walk: Bytes -> Schema -> Result FbError I64
-verify-walk b sc = if accepts b sc then walk-accepted b sc
-  else case verify b sc of
-    Err e -> Err e
-    Ok _ -> failed
+verify-walk b sc = case verify b sc of
+  Err e -> Err e
+  Ok _ -> walk-at b sc 0

@@ -1,0 +1,20 @@
+-- | A precondition naming a function that calls an imported one: refused on dd48b4847 with
+-- `unknown name` errors at 1:1 about names of the imported modules, not as a proof.
+import data/bytes as bytes
+import data/core (Err, Ok)
+import flatbuffers/verify (Schema, verify)
+import tests/verify (monster-schema)
+
+verdict: Bytes -> Schema -> Nat
+verdict b sc = case verify b sc of
+  Ok _ -> 0
+  Err _ -> 1
+
+reader: (verdict b sc == 0) => (b: Bytes) -> (sc: Schema) -> I64
+reader b sc = bytes/len-i64 b
+
+go: (b: Bytes) -> (sc: Schema) -> I64
+go b sc = if verdict b sc == 0 then reader b sc else 0
+
+main: Int
+main = if eq-i64 (go (bytes/new 8) monster-schema) 0 then 0 else 1

@@ -1,18 +1,19 @@
--- | A stack typed by how many frames it holds, pushed on only under a limit: the walk's
--- type then says the stack never holds more than `lim` (a try for parser/bounded-resources).
-import data/core (Err, Ok, Result)
+-- | A stack typed by its limit and by how many frames it holds. A frame carries the count
+-- below it and the evidence that the count is within the limit, so popping gives both back
+-- (a try for parser/bounded-resources).
+import data/core (Err, None, Ok, Result, Some)
 
-data Frames (n: Nat)
-  | Top: Frames 0
-  | Frame: I64 -> Frames n -> Frames (n + 1)
+data Frames (lim: Nat) (n: Nat)
+  | Top: Frames lim 0
+  | Frame: (m: Nat) -> I64 -> Frames lim m -> (h: m <= lim) -> Frames lim (m + 1)
 
 #[decreases(fuel)]
-walk: (n <= lim) => (lim: Nat) -> (n: Nat) -> I64 -> Frames n -> (fuel: Nat) -> Result Nat Nat
+walk: (n <= lim) => (lim: Nat) -> (n: Nat) -> I64 -> Frames lim n -> (fuel: Nat) -> Result Nat Nat
 walk lim n x s fuel = if fuel == 0 then Err 0
   else if eq-i64 x 0 then (case s of
     Top -> Ok fuel
-    Frame y rest -> if 1 <= n && n - 1 <= lim then walk lim (n - 1) y rest (fuel - 1) else Err 2)
-  else if n + 1 <= lim then walk lim (n + 1) (wrapping-sub-i64 x 1) (Frame 0 s) (fuel - 1) else Err 1
+    Frame m y rest h -> walk lim m y rest (fuel - 1))
+  else if n + 1 <= lim then walk lim (n + 1) (wrapping-sub-i64 x 1) (Frame n 0 s (by omega)) (fuel - 1) else Err 1
 
 main: Int
 main = case walk 8 0 6 Top 1000 of
