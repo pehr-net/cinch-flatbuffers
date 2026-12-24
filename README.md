@@ -109,7 +109,10 @@ bound is stated where it is used; a refinement alias indexed by `Nat` (`type In4
 { p: Nat | p + 4 <= n }`) checks on 078988572 and could name them once.
 
 The other keys of the parser and effects templates (`portbench/proof-sets.json` in
-cinch-ports) are not stated yet, and the tally counts them as unchecked.
+cinch-ports) are not stated yet, and the tally counts them as unchecked: `parser/bounds`,
+`no-fault`, `terminates`, `validator-matches-spec`, `round-trip`, `non-malleable`,
+`single-fetch` and `bounded-resources`, and `effects/pure-core`, `capability-only`,
+`foreign-listed` and `bounded-writes`.
 
 ## Speed
 

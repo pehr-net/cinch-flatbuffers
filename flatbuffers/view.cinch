@@ -96,8 +96,8 @@ field-at b tb slot = case tb of
       else 0
 
 -- | Where the offset at `p` refers to, when its 4 bytes are inside.
-target: (b: Bytes) -> Nat -> Option Nat
-target b p = case decide (p + 4 <= bytes/len b) of
+target-at: (b: Bytes) -> Nat -> Option Nat
+target-at b p = case decide (p + 4 <= bytes/len b) of
   Yes _ -> Some (p + pos-of (ld32 b p))
   No _ -> None
 
@@ -178,13 +178,13 @@ run-view b sc tasks acc fuel = if fuel == 0 then Err ApparentSizeTooLarge else
     Nil -> Ok acc
     Cons task rest -> case task of
       TStrings e c -> if c == 0 then run-view b sc rest acc (fuel - 1) else
-        (case target b e of
+        (case target-at b e of
           None -> failed
           Some p -> (case string-sum b p of
             None -> failed
             Some x -> run-view b sc (Cons (TStrings (e + 4) (c - 1)) rest) (wrapping-add-i64 acc x) (fuel - 1)))
       TTables t e c -> if c == 0 then run-view b sc rest acc (fuel - 1) else
-        (case target b e of
+        (case target-at b e of
           None -> failed
           Some p -> run-view b sc (Cons (TOpen t p) (Cons (TTables t (e + 4) (c - 1)) rest)) acc (fuel - 1))
       TOpen tidx pos -> (case table-at b pos of
@@ -245,13 +245,13 @@ field-value b p ty = case ty of
     Some x -> Some (x, Nil)
     None -> None)
   FStruct w -> struct-value b p w
-  FString -> (case target b p of
+  FString -> (case target-at b p of
     Some s -> (case string-sum b s of
       Some x -> Some (x, Nil)
       None -> None)
     None -> None)
   FTable t -> table-value b p t
-  FVector e -> (case target b p of
+  FVector e -> (case target-at b p of
     None -> None
     Some s -> vector-value b s e)
   FUnion _ -> None
@@ -266,7 +266,7 @@ struct-value b p w =
 
 -- | A table field's value: the table it refers to, queued.
 table-value: Bytes -> Nat -> Nat -> Option (I64, List Task)
-table-value b p t = case target b p of
+table-value b p t = case target-at b p of
   Some s -> Some (0, Cons (TOpen t s) Nil)
   None -> None
 
@@ -288,7 +288,7 @@ vector-value b s e = case e of
 
 -- | Read every field `sc` names from the root the offset at `at` refers to.
 walk-at: Bytes -> Schema -> Nat -> Result FbError I64
-walk-at b sc at = case target b at of
+walk-at b sc at = case target-at b at of
   None -> failed
   Some root -> run-view b sc (Cons (TOpen sc.sroot root) Nil) 0 (walk-fuel b)
 
