@@ -133,6 +133,12 @@ Three effects keys are claimed over `read`, `verify`, `view`, `build` and `error
 type, none does input or output, and none reaches a C symbol outside the standard library. A
 store into a `Bytes` shows in no type, so these claims say nothing of one.
 
+What these proofs rest on, and what the library can touch or be touched by, is port.json's
+`environment`, printed as two tables by `python3 -m portkit.environment` in cinch-ports. Two
+answers matter most to a caller. A buffer changed after it was verified no longer has
+`verify`'s verdict, though each load still stays inside it. And `flatbuffers/build` exports
+`store-scalar` and `copy-bytes`, which write into the buffer they are given.
+
 The other keys of the parser and effects templates (`portbench/proof-sets.json` in
 cinch-ports) are not stated yet, and the tally counts them as unchecked: `parser/bounds`,
 `no-fault`, `validator-matches-spec`, `round-trip`, `non-malleable`,
