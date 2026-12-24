@@ -8,7 +8,7 @@ first round as warm-up, and prints every library's median time per workload and 
 cinch-flatbuffers'. The libraries must give the same answer, or the run fails.
 
 With --record, it also writes the run's record (portbench/README.md): the
-context and every measured round of every library. bench/record.py is a copy of the maintainers' tooling's
+context and every measured round of every library. bench/record.py is a copy of
 portbench/record.py; portbench/render.py makes the report and the README's speed
 section from the record.
 
@@ -28,8 +28,8 @@ sys.path.insert(0, str(HERE))  # python3 -I leaves the script's own directory of
 import record  # noqa: E402 - bench/record.py, beside this file
 OURS = "cinch-flatbuffers"
 WARMUP = 1
-# Separate launches of the program are the method's independent unit (the maintainers' tooling
-# portbench/README.md, "Integrity").
+# Separate launches of the program are the method's independent unit
+# (portbench/README.md, "Integrity").
 LAUNCHES = 10
 # Which input each library's read trusts: cinch-flatbuffers proves every read in bounds and
 # Google's Rust runtime verifies the buffer whole first (`root::<Monster>`), so both read any
