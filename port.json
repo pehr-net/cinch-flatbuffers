@@ -32,6 +32,12 @@
    "check": "proofs/check/verify-implies-safe-read.cinch",
    "proved": ["flatbuffers/view.cinch"],
    "false": "proofs/false/verify-implies-safe-read"
+  },
+  "parser/terminates": {
+   "claim": "verifying and reading end on every input: each loop in flatbuffers/verify, view, read and build descends a list or a measure the checker proves smaller (steps left, bytes left), and none is marked #[diverges]; offsets are unsigned, so one refers to itself or forward, and a walk that shared or self-referring offsets prolong ends with ApparentSizeTooLarge when its steps run out",
+   "check": "proofs/check/terminates.cinch",
+   "proved": ["flatbuffers/verify.cinch", "flatbuffers/view.cinch", "flatbuffers/read.cinch", "flatbuffers/build.cinch"],
+   "false": "proofs/false/terminates"
   }
  },
  "benches": {"compare": {

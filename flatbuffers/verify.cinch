@@ -37,6 +37,7 @@ import flatbuffers/read (read-i32, read-u16, read-u32, read-u8)
 export Elem (..), FieldType (..), Field (..), TableDef (..), Schema (..), Options (..)
 export field, required-field, default-options
 export verify, verify-with, verify-size-prefixed, verify-size-prefixed-with
+export fuel-for
 
 -- Schemas ---------------------------------------------------------------------
 

@@ -14,13 +14,12 @@ import data/bool (not)
 import data/bytes as bytes
 import data/core (None, Option, Some)
 import data/machine (
-  bit-and-i64, eq-i64, f32-from-bits, f64-from-bits, le-i64, lt-i64, wrapping-add-i64,
-  wrapping-i64-to-u32, wrapping-i64-to-u64, wrapping-mul-i64, wrapping-shl-i64,
-  wrapping-shr-i64, wrapping-sub-i64
+  eq-i64, f32-from-bits, f64-from-bits, wrapping-add-i64, wrapping-i64-to-u32,
+  wrapping-i64-to-u64, wrapping-mul-i64
 )
 import data/string (String)
 import data/string as string
-import flatbuffers/build (abs-of, copy-bytes, load-scalar, nat-of, offset-to, sign-extend-i32)
+import flatbuffers/build (copy-bytes, load-scalar, nat-of, sign-extend, target-of, vtable-at)
 
 export read-u8, read-i8, read-u16, read-i16, read-u32, read-i32, read-u64, read-i64, read-f32, read-f64, read-bool
 export root-pos, size-prefixed-root-pos, has-identifier
@@ -46,12 +45,6 @@ read-u64 b p = load-scalar b p 8
 read-i64: Bytes -> I64 -> I64
 read-i64 b p = load-scalar b p 8
 
--- | `v`, `bits` wide, sign-extended.
-sign-extend: I64 -> I64 -> I64
-sign-extend bits v =
-  let shift = wrapping-i64-to-u32 (wrapping-sub-i64 64 bits) in
-  wrapping-shr-i64 (wrapping-shl-i64 v shift) shift
-
 read-i8: Bytes -> I64 -> I64
 read-i8 b p = sign-extend 8 (read-u8 b p)
 
@@ -69,14 +62,6 @@ read-f64 b p = f64-from-bits (wrapping-i64-to-u64 (read-u64 b p))
 
 read-bool: Bytes -> I64 -> Bool
 read-bool b p = not (eq-i64 (read-u8 b p) 0)
-
--- | Where the unsigned offset `off`, read at `p`, refers to.
-target-of: I64 -> I64 -> I64
-target-of p off = wrapping-add-i64 p off
-
--- | Where the vtable of the table at `table` is, from the signed offset `soff` read there.
-vtable-at: I64 -> I64 -> I64
-vtable-at table soff = wrapping-sub-i64 table soff
 
 -- The root -------------------------------------------------------------------
 
@@ -182,43 +167,3 @@ vector-elem p size i = wrapping-add-i64 (wrapping-add-i64 p 4) (wrapping-mul-i64
 -- | The position element `i` of a vector of offsets refers to.
 vector-at: Bytes -> I64 -> I64 -> I64
 vector-at b p i = let e = vector-elem p 4 i in target-of e (read-u32 b e)
-
--- Laws ------------------------------------------------------------------------
---
--- The reader finds what the builder wrote: proved over both modules' arithmetic for
--- every 64-bit input the hypotheses allow. A value stored as `n` little-endian bytes
--- and loaded back is its low `n` bits (`store-scalar`, `load-scalar`); that step goes
--- through `Bytes` and is tested, not proved, as is that vector elements do not overlap
--- (a law over `size * i` needs 64-bit multiplication, which `bv_decide` refuses). They
--- run nothing. `l` is the buffer's
--- length; the builder names a position by its revloc, the reader by `abs-of l` of it.
-
--- The reader's 32-bit sign extension is the builder's.
-proof sign-extends-agree: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 4294967296 == True) -> sign-extend 32 v == sign-extend-i32 v
-sign-extends-agree v lo hi = by bv_decide
-
--- A signed value stored as its low 8, 16 or 32 bits reads back as itself.
-proof i8-round-trip: (v: I64) -> (r1: le-i64 (-128) v == True) -> (r2: lt-i64 v 128 == True) -> sign-extend 8 (bit-and-i64 v 255) == v
-i8-round-trip v r1 r2 = by bv_decide
-
-proof i16-round-trip: (v: I64) -> (r1: le-i64 (-32768) v == True) -> (r2: lt-i64 v 32768 == True) -> sign-extend 16 (bit-and-i64 v 65535) == v
-i16-round-trip v r1 r2 = by bv_decide
-
-proof i32-round-trip: (v: I64) -> (r1: le-i64 (-2147483648) v == True) -> (r2: lt-i64 v 2147483648 == True) -> sign-extend 32 (bit-and-i64 v 4294967295) == v
-i32-round-trip v r1 r2 = by bv_decide
-
--- An offset the builder writes at `at` to `target` (`push-offset`: the root, offset
--- fields, vectors of offsets) leads the reader to `target`, whenever it fits a `u32`.
-proof offset-reaches-target: (l: I64) -> (at: I64) -> (target: I64) -> (fits1: le-i64 0 (offset-to at target) == True) -> (fits2: lt-i64 (offset-to at target) 4294967296 == True) -> target-of (abs-of l at) (bit-and-i64 (offset-to at target) 4294967295) == abs-of l target
-offset-reaches-target l at target fits1 fits2 = by bv_decide
-
--- A vtable entry the builder writes for a field at `fat` of the table at `objrev`
--- (`write-fields`) leads the reader's `field-pos` to the field, whenever it fits a `u16`.
-proof entry-reaches-field: (l: I64) -> (objrev: I64) -> (fat: I64) -> (fits1: le-i64 0 (offset-to objrev fat) == True) -> (fits2: lt-i64 (offset-to objrev fat) 65536 == True) -> target-of (abs-of l objrev) (bit-and-i64 (offset-to objrev fat) 65535) == abs-of l fat
-entry-reaches-field l objrev fat fits1 fits2 = by bv_decide
-
--- The signed offset `end-table` writes at a table to its vtable at `final`, read back
--- sign-extended, leads `field-pos` to that vtable: before the table or after it, as
--- long as the distance fits an `i32`.
-proof soffset-reaches-vtable: (l: I64) -> (objrev: I64) -> (final: I64) -> (fits1: le-i64 (-2147483648) (offset-to final objrev) == True) -> (fits2: lt-i64 (offset-to final objrev) 2147483648 == True) -> vtable-at (abs-of l objrev) (sign-extend 32 (bit-and-i64 (offset-to final objrev) 4294967295)) == abs-of l final
-soffset-reaches-vtable l objrev final fits1 fits2 = by bv_decide

@@ -1,0 +1,16 @@
+-- | Must be refused: a walk that follows offsets by position alone. An offset of 0 refers
+-- to itself, so the position need not rise. flatbuffers/verify's `run` counts a step for
+-- every offset it follows instead.
+import data/bytes as bytes
+
+u32-at: Bytes -> Nat -> Nat
+u32-at b p = if p + 4 <= bytes/len b then u32-to-nat (bytes/load-le32 b p) else 0
+
+#[decreases(bytes/len b - p)]
+follow: (b: Bytes) -> (p: Nat) -> Nat
+follow b p =
+  let q = p + u32-at b p in
+  if bytes/len b <= q then p else follow b q
+
+main: Int
+main = if follow (bytes/new 8) 0 == 0 then 0 else 1

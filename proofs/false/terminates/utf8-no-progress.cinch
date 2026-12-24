@@ -1,0 +1,14 @@
+-- | Must be refused: flatbuffers/verify's `utf8-valid-range` measured by the bytes left,
+-- without its test that a sequence has a width. A malformed byte's width is 0, so the
+-- walk stands still on it.
+import data/bytes as bytes
+
+width: Bytes -> Nat -> Nat
+width b i = if i < bytes/len b then (if u8-to-i64 (bytes/get-u8 b i) < 128 then 1 else 0) else 1
+
+#[decreases(end - i)]
+valid: Bytes -> (i: Nat) -> (end: Nat) -> Bool
+valid b i end = if end <= i then True else valid b (i + width b i) end
+
+main: Int
+main = if valid (bytes/new 8) 0 8 then 0 else 1

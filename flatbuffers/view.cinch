@@ -16,8 +16,8 @@
 --
 -- * proved: every load this module makes is inside the buffer;
 -- * tested, not proved: on a buffer `verify` accepts, no per-object check here
---   fails. `walk` turns a failed check into an error, and tests/view.cinch runs it
---   on the example buffers and on every one-byte mutation that verifies.
+--   fails. `verify-walk` turns a failed check into an error, and tests/view.cinch runs
+--   it on the example buffers and on every one-byte mutation that verifies.
 --
 -- The handles do not leave this module: a family carrying a proof cannot yet be
 -- used from another module (friction 15, Cinch patch 0056), so the exports are plain-typed.
@@ -37,10 +37,10 @@ import flatbuffers/build (field-slot, sign-extend-i32)
 import flatbuffers/error (ApparentSizeTooLarge, FbError, Misuse)
 import flatbuffers/verify (
   EScalar, EString, EStruct, ETable, Elem, FScalar, FString, FStruct, FTable, FUnion, FVector,
-  Field, FieldType, Schema, verify
+  Field, FieldType, Schema, default-options, fuel-for, verify
 )
 
-export walk, verify-walk
+export verify-walk
 
 -- Handles -----------------------------------------------------------------------
 
@@ -170,7 +170,7 @@ failed: Result FbError I64
 failed = Err (Misuse "a check in flatbuffers/view failed on this buffer")
 
 -- | Read every field `sc` names, depth first, adding each value read to `acc`.
--- `fuel` bounds the walk (`walk-fuel`).
+-- `fuel` bounds the walk (`walk-at`).
 #[decreases(fuel)]
 run-view: Bytes -> Schema -> List Task -> I64 -> Nat -> Result FbError I64
 run-view b sc tasks acc fuel = if fuel == 0 then Err ApparentSizeTooLarge else
@@ -286,25 +286,19 @@ vector-value b s e = case e of
     Some n -> Some (0, Cons (TTables t (s + 4) n) Nil)
     None -> None)
 
--- | Read every field `sc` names from the root the offset at `at` refers to.
+-- | Read every field `sc` names from the root the offset at `at` refers to. The walk
+-- takes at most one step for each step `verify` took on the same buffer (a table, a
+-- vector's element, a vector's end), so the verifier's own bound is its bound: a buffer
+-- may refer to one table many times, so its length bounds neither.
 walk-at: Bytes -> Schema -> Nat -> Result FbError I64
 walk-at b sc at = case target-at b at of
   None -> failed
-  Some root -> run-view b sc (Cons (TOpen sc.sroot root) Nil) 0 (walk-fuel b)
+  Some root -> run-view b sc (Cons (TOpen sc.sroot root) Nil) 0 (fuel-for default-options sc)
 
--- | The walk's bound: a task per byte of the buffer, four times over, is more than
--- any buffer without a cycle needs; a cycle runs it out.
-walk-fuel: Bytes -> Nat
-walk-fuel b = 4 * bytes/len b + 16
-
--- | Read every field `sc` names from a buffer, through proved loads only; an error
--- when any per-object check fails.
-walk: Bytes -> Schema -> Result FbError I64
-walk b sc = walk-at b sc 0
-
--- | Verify, then walk. On a buffer `verify` accepts the walk is expected never to
--- fail: that is tested (tests/view.cinch), not proved.
+-- | Verify, then read every field `sc` names, through proved loads only; an error when
+-- `verify` refuses the buffer or a per-object check fails. On a buffer `verify` accepts
+-- the walk is expected never to fail: that is tested (tests/view.cinch), not proved.
 verify-walk: Bytes -> Schema -> Result FbError I64
 verify-walk b sc = case verify b sc of
   Err e -> Err e
-  Ok _ -> walk b sc
+  Ok _ -> walk-at b sc 0

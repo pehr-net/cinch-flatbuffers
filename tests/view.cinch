@@ -1,7 +1,7 @@
 -- | flatbuffers/view, whose loads are proved: the part of its claim that is tested.
--- On every buffer `verify` accepts, no per-object check in the view fails: the gold
--- buffers, the example monster as built here, and every one-byte mutation of it
--- that verifies.
+-- On every buffer `verify` accepts, no per-object check in the view fails and its walk
+-- does not run out of steps: the gold buffers, the example monster as built here, every
+-- one-byte mutation of it that verifies, and tables referred to many times over.
 
 import data/bytes as bytes
 import data/core (Err, List, Ok)
@@ -9,10 +9,10 @@ import flatbuffers/build (
   Builder, copy-bytes, finished-data, load-scalar, nat-of, store-scalar
 )
 import flatbuffers/verify (verify)
-import flatbuffers/view (verify-walk, walk)
+import flatbuffers/view (verify-walk)
 import tests/check (Outcome, expect-true, outcome)
 import tests/read (example-monster)
-import tests/verify (monster-schema)
+import tests/verify (monster-schema, shared-tables)
 
 export view-tests
 
@@ -21,7 +21,7 @@ export view-tests
 reads-if-verified: Bytes -> Bool
 reads-if-verified b = case verify b monster-schema of
   Err _ -> True
-  Ok _ -> (case walk b monster-schema of
+  Ok _ -> (case verify-walk b monster-schema of
     Ok _ -> True
     Err _ -> False)
 
@@ -66,4 +66,7 @@ view-tests cpp python =
       expect-true "Python gold verifies and reads" (verified-reads python),
       expect-true "built monster verifies and reads" (verified-reads built) ],
     outcome "view_reads_every_one_byte_mutation_that_verifies" [
-      expect-true "no verified mutation fails a view check" (eq-i64 (misses built 1 0) 0) ] ]
+      expect-true "no verified mutation fails a view check" (eq-i64 (misses built 1 0) 0) ],
+    outcome "view_reads_tables_shared_many_times" [
+      expect-true "under 1 KiB" (bytes/len-i64 (shared-tables 5) < 1024),
+      expect-true "8 to the 5 visits verify and read" (verified-reads (shared-tables 5)) ] ]

@@ -27,7 +27,7 @@ import tests/read (
   example-monster, hp-slot, monster-checks, name-slot, test-type-slot, testarrayofstring-slot
 )
 
-export verify-tests, monster-schema
+export verify-tests, monster-schema, shared-tables
 
 -- Monster's schema ---------------------------------------------------------------
 
@@ -59,6 +59,9 @@ monster-schema = Schema {
 
 enemy-slot: I64
 enemy-slot = field-slot 12
+
+testarrayoftables-slot: I64
+testarrayoftables-slot = field-slot 11
 
 referrables-slot: I64
 referrables-slot = field-slot 35
@@ -212,6 +215,22 @@ verifier-in-too-deep _ =
   outcome "verifier_in_too_deep" [
     expect-kind "max_depth 10" (verify-with (with-depth 10) buf monster-schema) "DepthLimitReached",
     expect-verified "max_depth 11" (verify-with (with-depth 11) buf monster-schema) ]
+
+-- | `levels` monsters, each naming the one before it eight times over in one vector: a few
+-- hundred bytes that a reader following every offset visits 8 to the `levels` times.
+#[decreases(k)]
+shared: Builder -> I64 -> I64 -> Nat -> (Builder, I64)
+shared b name prev k = if k == 0 then (b, prev) else
+  let (b1, ts) = create-vector-offsets b (rep 8 prev) in
+  let (b2, m) = named-monster b1 name testarrayoftables-slot ts in
+  shared b2 name m (k - 1)
+
+shared-tables: Nat -> Bytes
+shared-tables levels =
+  let (b1, name) = create-string (builder-new ()) "foo" in
+  let (b2, leaf) = named-monster b1 name enemy-slot 0 in
+  let (b3, top) = shared b2 name leaf levels in
+  finished (finish b3 top None)
 
 -- Ours: one test per error the Rust tests do not reach. --------------------------------
 
