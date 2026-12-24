@@ -1,0 +1,19 @@
+-- | The true form of the false programs unverified-buffer, another-buffer and
+-- refused-buffer: it must build, or their refusals show nothing.
+import data/bytes as bytes
+import data/core (Err, Ok)
+import flatbuffers/verify (Schema, verify)
+
+accepts: Bytes -> Schema -> Bool
+accepts b sc = case verify b sc of
+  Ok _ -> True
+  Err _ -> False
+
+read-accepted: (accepts b sc == True) => (b: Bytes) -> (sc: Schema) -> I64
+read-accepted b sc = bytes/len-i64 b
+
+read-verified: Bytes -> Schema -> I64
+read-verified b sc = if accepts b sc then read-accepted b sc else 0
+
+main: Int
+main = if eq-i64 (read-verified (bytes/new 8) (Schema { stables = [], sroot = 0 })) 0 then 0 else 1

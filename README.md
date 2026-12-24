@@ -93,13 +93,13 @@ What is proved, and what is only tested, is port.json's claim for the proof-set 
 
 - **Proved:** every load `flatbuffers/view` makes is in bounds. Stage 3 discharges each load
   as it builds `proofs/check/verify-implies-safe-read.cinch`.
-- **Proved of the caller:** a buffer the verifier did not accept is not read.
-  `walk-accepted b sc` has `accepts b sc == True` as its precondition, so a caller writes
-  `if accepts b sc then ... walk-accepted b sc ...` and the branch discharges it, on that
-  buffer and that schema. This is a duty on the caller only: no load is proved from it. A
-  `Bytes` can be written to after it is verified, which the fact does not see; a load stays
-  in bounds even then, because each object's check reads the buffer as it stands and a
-  buffer's length never changes.
+- **Proved of the walk's caller:** a buffer the verifier did not accept is not walked.
+  `walk-accepted b sc` has `accepts b sc == True` as its precondition, and `verify-walk`, the
+  module's one export, discharges it with `if accepts b sc then ...`, on that buffer and that
+  schema. This is a duty on the caller only: no load is proved from it. A `Bytes` can be
+  written to after it is verified, which the fact does not see; a load stays in bounds even
+  then, because each object's check reads the buffer as it stands and a buffer's length never
+  changes.
 - **Tested, not proved:** that no per-object check in the view fails on a buffer `verify`
   accepted. The facts `verify` establishes stay inside its loop and do not reach its caller.
   `tests/view.cinch` reads the gold buffers, tables shared many times over, and the example
@@ -116,7 +116,8 @@ What is proved, and what is only tested, is port.json's claim for the proof-set 
 
 The handles stay inside `flatbuffers/view`, which exports plain-typed functions only: a
 type carrying a proof cannot yet be used from another module (friction 15, Cinch patch
-0056). With 0056 the view could export them, and a program could open a table once and read
+0056), and neither can a function whose precondition names another function of its module,
+as `walk-accepted`'s does. With 0056 the view could export them, and a program could open a table once and read
 its own fields under that proof, instead of asking this module to walk the whole buffer. It
 would not by itself make `verify`'s acceptance imply the extents: that is the invariant above. A struct vector's elements are counted, not read: the loop that reads them would
 need `w * c` facts the prover does not take (`len * size`, with the prover session). Each

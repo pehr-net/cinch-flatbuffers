@@ -41,7 +41,7 @@ import flatbuffers/verify (
   FVector, Field, FieldType, Schema, default-options, fuel-for, verify
 )
 
-export accepts, walk-accepted, verify-walk
+export verify-walk
 
 -- Handles -----------------------------------------------------------------------
 
@@ -324,17 +324,21 @@ accepts b sc = case verify b sc of
   Err _ -> False
 
 -- | Read every field of a buffer the verifier accepted. The precondition is discharged by
--- the branch of an `if accepts b sc`, on this buffer and this schema, so a caller that did
--- not verify does not build. It is the caller's duty alone: no load here is proved from it.
--- Each load is proved from its object's own check, which reads only `b` and its length, so
--- a buffer written to after it was verified is still read inside its bounds.
+-- the branch of an `if accepts b sc`, on this buffer and this schema, so a call on a buffer
+-- not verified does not build. No load here is proved from it: each is proved from its
+-- object's own check, which reads only `b` and its length, so a buffer written to after it
+-- was verified is still read inside its bounds. Kept in this module: Stage 3 exports no
+-- function whose type names another function of its module (friction 15, Cinch patch 0056).
 walk-accepted: (accepts b sc == True) => (b: Bytes) -> (sc: Schema) -> Result FbError I64
 walk-accepted b sc = walk-at b sc 0
 
 -- | Verify, then read every field `sc` names, through proved loads only; an error when
 -- `verify` refuses the buffer or a per-object check fails. On a buffer `verify` accepts
--- the walk is expected never to fail: that is tested (tests/view.cinch), not proved.
+-- the walk is expected never to fail: that is tested (tests/view.cinch), not proved. A
+-- refused buffer is verified again for its error, so that the test the walk rests on is
+-- the branch taken.
 verify-walk: Bytes -> Schema -> Result FbError I64
-verify-walk b sc = case verify b sc of
-  Err e -> Err e
-  Ok _ -> walk-at b sc 0
+verify-walk b sc = if accepts b sc then walk-accepted b sc
+  else case verify b sc of
+    Err e -> Err e
+    Ok _ -> failed
