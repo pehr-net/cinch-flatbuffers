@@ -2,6 +2,13 @@
 
 What each release brought, in a few lines; the commits since the last one are in git.
 
+## 0.1.1, 2026-12-24
+
+Builds on Cinch 078988572: every standard-library call is written in the library's qualified
+names (`bytes/len-i64`, `string/concat`), and every import selects its names or is
+qualified-only, with no whole-module import and no `hiding`. The bytes a program builds and
+reads are unchanged. A build needs the Patch Series' Stage 3, as before.
+
 ## 0.1.0, 2026-12-23
 
 The first release. A builder, a reader and a verifier driven by a schema given as data,
