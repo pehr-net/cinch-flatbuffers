@@ -21,5 +21,12 @@
   "compare": {"help": "this library against Google's Rust and Python runtimes in one process, through the routes; the record into bench/results/; arguments go to bench/compare.py (--launches N, --rounds N)",
               "sandbox": "build", "script": "steps/compare.sh", "timing": true,
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]}
- }
+ },
+ "benches": {"compare": {
+  "subject": "read and build the FlatBuffers example message, its monster",
+  "cases": {
+   "read": "read every field of the example monster, 200,000 times",
+   "build": "build 20,000 example monsters, each in a new builder"
+  }
+ }}
 }

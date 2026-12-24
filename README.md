@@ -129,19 +129,21 @@ are computed):
 
 2026-12-23 on chatg: chatg, 12 cores (Intel(R) Core(TM) Ultra X7 358H, microcode 0x11a), a KVM guest on girdwood, kernel 7.0.0-56-generic, load 0.4, 0.2, 0.6 at the start; Cinch Stage 3 at upstream `e5cec2255` (2026-12-22), with 13 patches of ours (0001 to 0004, 0006 to 0009, 0011 to 0013, 0015, 0036); `--opt 2`, LTO thin. Milliseconds, the median of 10 launches' medians, each over 20 rounds after a warm-up; the chart shows every round and each median's 95% interval. Every implementation gave the same answer. The full report, with every run so far: [bench/report/](bench/report/README.md).
 
-![cinch-flatbuffers, 2026-12-23 on chatg](bench/report/2026-12-23T1650-chatg.svg)
+![cinch-flatbuffers against flatbuffers-rs: from 10x faster (read) to 11x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1650-chatg](bench/report/2026-12-23T1650-chatg.svg)
 
-| case | cinch-flatbuffers | flatbuffers-rs | flatbuffers-py |
+Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
+
+| case: what it times | cinch-flatbuffers, median ms per call | flatbuffers-rs, median ms per call | flatbuffers-py, median ms per call |
 |---|---|---|---|
-| read | 2.38 | 24.6 | 1984 |
-| build | 59.8 | 5.25 | 1125 |
+| read every field of the example monster, 200,000 times (read) | 2.38 | 24.6 | 1984 |
+| build 20,000 example monsters, each in a new builder (build) | 59.8 | 5.25 | 1125 |
 
 Cinch's time over each other implementation's, each launch's median of its rounds paired, then the median over launches; below 1, Cinch is faster:
 
-| case | Cinch / flatbuffers-rs | Cinch / flatbuffers-py |
+| case: what it times | Cinch / flatbuffers-rs, time ratio, lower is faster | Cinch / flatbuffers-py, time ratio, lower is faster |
 |---|---|---|
-| read | 0.0962 | 0.00119 |
-| build | 11.4 | 0.0532 |
+| read every field of the example monster, 200,000 times (read) | 0.0962 | 0.00119 |
+| build 20,000 example monsters, each in a new builder (build) | 11.4 | 0.0532 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 

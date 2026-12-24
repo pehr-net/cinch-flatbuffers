@@ -6,7 +6,9 @@
 
 Every bench record in [bench/results/](../results/), newest first, rendered by portbench render.py (its README says what a record holds and how these figures are computed). A figure is quoted with its machine and compiler, and between implementations only within one run.
 
-## 2026-12-23 on chatg
+## cinch-flatbuffers against flatbuffers-rs: from 10x faster (read) to 11x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1650-chatg
+
+Reference: `flatbuffers/compare/2026-12-23T1650-chatg`.
 
 - Machine: chatg, 12 cores (Intel(R) Core(TM) Ultra X7 358H, microcode 0x11a), a KVM guest on girdwood, kernel 7.0.0-56-generic, load 0.4, 0.2, 0.6 at the start
 - Compiler: Cinch Stage 3 at upstream `e5cec2255` (2026-12-22), with 13 patches of ours (0001 to 0004, 0006 to 0009, 0011 to 0013, 0015, 0036); `--opt 2`, LTO thin
@@ -20,29 +22,33 @@ Every bench record in [bench/results/](../results/), newest first, rendered by p
 - Notes: read: 200,000 passes over the example monster, alternating its plain and size-prefixed buffers, the ones this library's builder wrote; the answer sums the fields read. build: 20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the answer sums their lengths and every byte of one more of each kind.
 - Record: [2026-12-23T1650-chatg.json](../results/2026-12-23T1650-chatg.json)
 
-![cinch-flatbuffers, 2026-12-23 on chatg](./2026-12-23T1650-chatg.svg)
+![cinch-flatbuffers against flatbuffers-rs: from 10x faster (read) to 11x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1650-chatg](./2026-12-23T1650-chatg.svg)
+
+Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
 Milliseconds per call, median of 10 launches' medians, each over 20 rounds:
 
-| case | cinch-flatbuffers | flatbuffers-rs | flatbuffers-py |
+| case: what it times | cinch-flatbuffers, median ms per call | flatbuffers-rs, median ms per call | flatbuffers-py, median ms per call |
 |---|---|---|---|
-| read | 2.38 | 24.6 | 1984 |
-| build | 59.8 | 5.25 | 1125 |
+| read every field of the example monster, 200,000 times (read) | 2.38 | 24.6 | 1984 |
+| build 20,000 example monsters, each in a new builder (build) | 59.8 | 5.25 | 1125 |
 
 Cinch's time over each other implementation's, each launch's median of its rounds paired, then the median over launches; below 1, Cinch is faster:
 
-| case | Cinch / flatbuffers-rs | Cinch / flatbuffers-py |
+| case: what it times | Cinch / flatbuffers-rs, time ratio, lower is faster | Cinch / flatbuffers-py, time ratio, lower is faster |
 |---|---|---|
-| read | 0.0962 | 0.00119 |
-| build | 11.4 | 0.0532 |
+| read every field of the example monster, 200,000 times (read) | 0.0962 | 0.00119 |
+| build 20,000 example monsters, each in a new builder (build) | 11.4 | 0.0532 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
 Not like for like: in read, Cinch reads verified input and flatbuffers-py trusted.
 
-## 2026-12-23 on cincha
+## cinch-flatbuffers against flatbuffers-rs: from 17x faster (read) to 13x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1533-cincha · Preliminary: not reviewed for integrity
 
 **Preliminary.** These figures are the wall-clock time of one call on a shared VM (cincha, load 1.8, 2.0, 1.8 at the start of the run; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call), and have not been reviewed for integrity.
+
+Reference: `flatbuffers/compare/2026-12-23T1533-cincha`.
 
 - Machine: cincha, 8 cores (AMD Ryzen AI 5 340 w/ Radeon 840M), kernel 7.0.0-48-generic, load 1.8, 2.0, 1.8 at the start
 - Compiler: Cinch Stage 3 at upstream `e5cec2255` (2026-12-22), with 12 patches of ours (0001 to 0004, 0006 to 0009, 0011 to 0014); `--opt 2`, LTO thin
@@ -57,29 +63,33 @@ Not like for like: in read, Cinch reads verified input and flatbuffers-py truste
 - Notes: read: 200,000 passes over the example monster, alternating its plain and size-prefixed buffers, the ones this library's builder wrote; the answer sums the fields read. build: 20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the answer sums their lengths and every byte of one more of each kind.
 - Record: [2026-12-23T1533-cincha.json](../results/2026-12-23T1533-cincha.json)
 
-![cinch-flatbuffers, 2026-12-23 on cincha](./2026-12-23T1533-cincha.svg)
+![cinch-flatbuffers against flatbuffers-rs: from 17x faster (read) to 13x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1533-cincha · Preliminary: not reviewed for integrity](./2026-12-23T1533-cincha.svg)
+
+Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
 Milliseconds per call, median of the rounds:
 
-| case | cinch-flatbuffers | flatbuffers-rs | flatbuffers-py | flatbuffers-rs-shim | flatbuffers-py-shim |
+| case: what it times | cinch-flatbuffers, median ms per call | flatbuffers-rs, median ms per call | flatbuffers-py, median ms per call | flatbuffers-rs-shim, median ms per call | flatbuffers-py-shim, median ms per call |
 |---|---|---|---|---|---|
-| read | 2.69 | 45.0 | 3126 | 2.65 | 1925 |
-| build | 84.9 | 6.45 | 1772 | 5.91 | 1289 |
+| read every field of the example monster, 200,000 times (read) | 2.69 | 45.0 | 3126 | 2.65 | 1925 |
+| build 20,000 example monsters, each in a new builder (build) | 84.9 | 6.45 | 1772 | 5.91 | 1289 |
 
 Cinch's time over each other implementation's, the median of the rounds paired; below 1, Cinch is faster:
 
-| case | Cinch / flatbuffers-rs | Cinch / flatbuffers-py | Cinch / flatbuffers-rs-shim | Cinch / flatbuffers-py-shim |
+| case: what it times | Cinch / flatbuffers-rs, time ratio, lower is faster | Cinch / flatbuffers-py, time ratio, lower is faster | Cinch / flatbuffers-rs-shim, time ratio, lower is faster | Cinch / flatbuffers-py-shim, time ratio, lower is faster |
 |---|---|---|---|---|
-| read | 0.0597 | 0.000862 | ≈ 1.02 | 0.00141 |
-| build | 13.2 | 0.0475 | 14.2 | 0.0656 |
+| read every field of the example monster, 200,000 times (read) | 0.0597 | 0.000862 | ≈ 1.02 | 0.00141 |
+| build 20,000 example monsters, each in a new builder (build) | 13.2 | 0.0475 | 14.2 | 0.0656 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs) except those marked ≈.
 
 Not like for like: in read, Cinch reads verified input and flatbuffers-py trusted; in read, Cinch reads verified input and flatbuffers-py-shim trusted; in read, Cinch reads verified input and flatbuffers-rs-shim trusted.
 
-## 2026-12-23 on chatg
+## cinch-flatbuffers against flatbuffers-rs: from 1.7x slower (read) to 12x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1321-chatg · Preliminary: not reviewed for integrity
 
 **Preliminary.** These figures are the wall-clock time of one call on a shared VM (chatg, load 2.4, 3.4, 2.8 at the start of the run; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call), and have not been reviewed for integrity.
+
+Reference: `flatbuffers/compare/2026-12-23T1321-chatg`.
 
 - Machine: chatg, 12 cores (Intel(R) Core(TM) Ultra X7 358H), kernel 7.0.0-56-generic, load 2.4, 3.4, 2.8 at the start
 - Compiler: Cinch Stage 3 at upstream `e5cec2255` (2026-12-22), with 13 patches of ours (0001 to 0004, 0006 to 0009, 0011 to 0013, 0015, 0036); `--opt 2`, LTO thin
@@ -91,21 +101,23 @@ Not like for like: in read, Cinch reads verified input and flatbuffers-py truste
 - Notes: read: 200,000 passes over the example monster, alternating its plain and size-prefixed buffers, the ones this library's builder wrote; the answer sums the fields read. build: 20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the answer sums their lengths and every byte of one more of each kind.
 - Record: [2026-12-23T1321-chatg.json](../results/2026-12-23T1321-chatg.json)
 
-![cinch-flatbuffers, 2026-12-23 on chatg](./2026-12-23T1321-chatg.svg)
+![cinch-flatbuffers against flatbuffers-rs: from 1.7x slower (read) to 12x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1321-chatg · Preliminary: not reviewed for integrity](./2026-12-23T1321-chatg.svg)
+
+Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
 Milliseconds per call, median of the rounds:
 
-| case | cinch-flatbuffers | flatbuffers-rs | flatbuffers-py |
+| case: what it times | cinch-flatbuffers, median ms per call | flatbuffers-rs, median ms per call | flatbuffers-py, median ms per call |
 |---|---|---|---|
-| read | 2.81 | 1.67 | 1477 |
-| build | 68.3 | 5.61 | 1017 |
+| read every field of the example monster, 200,000 times (read) | 2.81 | 1.67 | 1477 |
+| build 20,000 example monsters, each in a new builder (build) | 68.3 | 5.61 | 1017 |
 
 Cinch's time over each other implementation's, the median of the rounds paired; below 1, Cinch is faster:
 
-| case | Cinch / flatbuffers-rs | Cinch / flatbuffers-py |
+| case: what it times | Cinch / flatbuffers-rs, time ratio, lower is faster | Cinch / flatbuffers-py, time ratio, lower is faster |
 |---|---|---|
-| read | 1.68 | 0.00188 |
-| build | 12.1 | 0.0671 |
+| read every field of the example monster, 200,000 times (read) | 1.68 | 0.00188 |
+| build 20,000 example monsters, each in a new builder (build) | 12.1 | 0.0671 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
