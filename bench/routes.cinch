@@ -17,8 +17,11 @@
 
 import data/bytes
 import data/core
-import data/option
-import data/string
+import data/option hiding (from-list)
+import data/string hiding (
+  compare, find-byte-from, find-substring-from, get-u8-at, load-le64-at, load-u128-at
+)
+import data/string as string
 import flatbuffers/build (nat-of)
 import route/held
 import route/py
@@ -212,7 +215,7 @@ py-build builds = do
   name <- py-str "MyMonster"
   s1 <- py-str "test1"
   s2 <- py-str "test2"
-  ident <- py-bytes (string-to-bytes "MONS")
+  ident <- py-bytes (string/to-bytes "MONS")
   n <- py-builds fred name s1 s2 ident 0 0 (nat-of builds)
   a <- py-monster-sum fred name s1 s2 ident 0
   b <- py-monster-sum fred name s1 s2 ident 1

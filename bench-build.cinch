@@ -11,7 +11,7 @@ import tests/read
 builds: Bool -> Nat -> I64 -> I64
 builds px k acc = if k == 0 then acc else case finished-data (example-monster px) of
   Err _ -> 0
-  Ok d -> builds (not px) (k - 1) (wrapping-add-i64 acc (bytes-len-i64 d))
+  Ok d -> builds (not px) (k - 1) (wrapping-add-i64 acc (bytes/len-i64 d))
 
 -- | Exit 0 when the lengths sum as they should: 216 bytes a monster on average.
 main: Int

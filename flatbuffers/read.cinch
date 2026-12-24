@@ -15,8 +15,11 @@ import data/bytes
 import data/core
 import data/float
 import data/machine
-import data/option
-import data/string
+import data/option hiding (from-list)
+import data/string hiding (
+  compare, find-byte-from, find-substring-from, get-u8-at, load-le64-at, load-u128-at
+)
+import data/string as string
 import flatbuffers/build
 
 export read-u8, read-i8, read-u16, read-i16, read-u32, read-i32, read-u64, read-i64, read-f32, read-f64, read-bool
@@ -89,8 +92,8 @@ size-prefixed-root-pos b = target-of 4 (read-u32 b 4)
 has-identifier: Bytes -> String -> Bool -> Bool
 has-identifier b ident prefixed =
   let at = if prefixed then 8 else 4 in
-  let want = string-to-bytes ident in
-  eq-i64 (bytes-len-i64 want) 4 && same-at b at want 0
+  let want = string/to-bytes ident in
+  eq-i64 (bytes/len-i64 want) 4 && same-at b at want 0
 
 #[decreases(4 - i)]
 same-at: Bytes -> I64 -> Bytes -> I64 -> Bool
@@ -159,9 +162,9 @@ get-ref b table slot =
 string-at: Bytes -> I64 -> Option String
 string-at b p =
   let n = read-u32 b p in
-  let out = bytes-new (nat-of n) in
+  let out = bytes/new (nat-of n) in
   let _ = copy-bytes out 0 b (wrapping-add-i64 p 4) n in
-  string-from-bytes out
+  string/from-bytes out
 
 get-string: Bytes -> I64 -> I64 -> Option String
 get-string b table slot = case get-ref b table slot of

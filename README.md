@@ -252,7 +252,7 @@ run.py callgrind                 # where bench-verify's instructions go; `-- ver
   51/51 at `--opt 0` and `--opt 2`. Stage 3
   compiles a module at a time; cinch-project links the modules with ThinLTO, without which
   the `I64` reader takes 0.17 s (friction items 21 and 22). With the load's bound
-  through `Nat` (`nat-from-i64 i <= n - 4`, the standard library's form) the `I64` reader
+  through `Nat` (`from-i64 i <= n - 4`, with `data/nat`'s `from-i64`, the standard library's form) the `I64` reader
   ran 2.21G instructions and 0.06 s; on the `I64` bound, 1.68G (friction 23). Of those, about
   45% allocated and freed the `Option` each `get-ref` returns; `ref-pos` reads the same
   field without one, at 0.83G.

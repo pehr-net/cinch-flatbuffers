@@ -30,7 +30,10 @@ import bench/monster-pass
 import bench/routes
 import data/bytes
 import data/core
-import data/string
+import data/string hiding (
+  compare, find-byte-from, find-substring-from, get-u8-at, load-le64-at, load-u128-at
+)
+import data/string as string
 import flatbuffers/build
 import flatbuffers/error (i64-text)
 import flatbuffers/read
@@ -58,7 +61,7 @@ failed: I64
 failed = wrapping-sub-i64 (wrapping-sub-i64 0 9223372036854775807) 1
 
 say: String -> [IO] Unit
-say s = ioWrite (string-to-bytes (string-concat s "\n"))
+say s = ioWrite (string/to-bytes (string/concat s "\n"))
 
 -- | The sum of every byte of `b` from `i`, `k` of them.
 #[decreases(k)]
@@ -69,14 +72,14 @@ byte-sum b i acc k = if k == 0 then acc else byte-sum b (wrapping-add-i64 i 1) (
 add-bytes: Bool -> I64 -> I64
 add-bytes prefixed acc = case finished-data (example-monster prefixed) of
   Err _ -> failed
-  Ok d -> byte-sum d 0 acc (nat-of (bytes-len-i64 d))
+  Ok d -> byte-sum d 0 acc (nat-of (bytes/len-i64 d))
 
 -- | `k` builds, alternating from `px`, their finished lengths added to `acc`.
 #[decreases(k)]
 builds: Bool -> Nat -> I64 -> I64
 builds px k acc = if k == 0 then acc else case finished-data (example-monster px) of
   Err _ -> failed
-  Ok d -> builds (not px) (k - 1) (wrapping-add-i64 acc (bytes-len-i64 d))
+  Ok d -> builds (not px) (k - 1) (wrapping-add-i64 acc (bytes/len-i64 d))
 
 cinch-build: Unit -> I64
 cinch-build _ = add-bytes True (add-bytes False (builds False (nat-of build-count) 0))
@@ -93,7 +96,7 @@ one workload name x y =
 
 -- | `a b`: two words of an output line.
 sp: String -> String -> String
-sp a b = string-concat a (string-concat " " b)
+sp a b = string/concat a (string/concat " " b)
 
 -- | One timed call. The CPU clocks are read outside the wall clock, so their own cost stays
 -- out of the wall time.

@@ -10,9 +10,13 @@ import data/bytes
 import data/core
 import data/list
 import data/nat
-import data/option
-import data/result
-import data/string
+import data/option hiding (from-list, map)
+import data/result hiding (from, map)
+import data/string hiding (
+  compare, concat, find-byte-from, find-substring-from, from-i64, from-int, get-u8-at, length,
+  load-le64-at, load-u128-at
+)
+import data/string as string
 import flatbuffers/build
 import flatbuffers/error
 import flatbuffers/read
@@ -61,14 +65,14 @@ referrables-slot = field-slot 35
 expect-verified: String -> Result FbError Unit -> Option String
 expect-verified what r = case r of
   Ok _ -> None
-  Err e -> Some (string-concat what (string-concat ": " (error-text e)))
+  Err e -> Some (string/concat what (string/concat ": " (error-text e)))
 
 -- | `None` when `r` failed with the Rust variant `kind`.
 expect-kind: String -> Result FbError Unit -> String -> Option String
 expect-kind what r kind = case r of
-  Ok _ -> Some (string-concat what (string-concat ": verified, want " kind))
+  Ok _ -> Some (string/concat what (string/concat ": verified, want " kind))
   Err e -> if error-kind e == kind then None
-    else Some (string-concat what (string-concat ": got " (string-concat (error-text e) (string-concat ", want " kind))))
+    else Some (string/concat what (string/concat ": got " (string/concat (error-text e) (string/concat ", want " kind))))
 
 with-tables: I64 -> Options
 with-tables n = Options { odepth = 64, otables = n, osize = 2147483648, onoterm = False }
@@ -82,7 +86,7 @@ with-depth n = Options { odepth = n, otables = 1000000, osize = 2147483648, onot
 finished: Builder -> Bytes
 finished b = case finished-data b of
   Ok bytes -> bytes
-  Err _ -> bytes-new 0
+  Err _ -> bytes/new 0
 
 -- | A monster holding only its name (required) and one more offset field.
 named-monster: Builder -> I64 -> I64 -> I64 -> (Builder, I64)
@@ -118,8 +122,8 @@ verify-tests cpp python = [
 -- | `bytes` with byte `i` raised by `d`, wrapping.
 mutated: Bytes -> I64 -> I64 -> Bytes
 mutated bytes i d =
-  let n = bytes-len-i64 bytes in
-  let out = bytes-new (nat-of n) in
+  let n = bytes/len-i64 bytes in
+  let out = bytes/new (nat-of n) in
   let _ = copy-bytes out 0 bytes 0 n in
   let _ = store-scalar out i 1 (bit-and-i64 (wrapping-add-i64 (load-scalar out i 1) d) 255) in
   out
@@ -149,7 +153,7 @@ count-checks cs = case cs of
 #[decreases(256 - d)]
 mutations: Bytes -> I64 -> I64 -> I64
 mutations bytes d ok =
-  if d < 256 then mutations bytes (wrapping-add-i64 d 1) (mutations-at bytes d 0 (bytes-len-i64 bytes) ok) else ok
+  if d < 256 then mutations bytes (wrapping-add-i64 d 1) (mutations-at bytes d 0 (bytes/len-i64 bytes) ok) else ok
 
 verifier-one-byte-errors-do-not-crash: Unit -> Outcome
 verifier-one-byte-errors-do-not-crash _ =
@@ -172,7 +176,7 @@ verifier-too-many-tables _ =
     expect-verified "max_tables 502" (verify-with (with-tables 502) buf monster-schema) ]
 
 xs: Nat -> Bytes
-xs n = let out = bytes-new n in let _ = fill-x out 0 n in out
+xs n = let out = bytes/new n in let _ = fill-x out 0 n in out
 
 fill-x: Bytes -> I64 -> Nat -> Unit
 fill-x b i k = if k == 0 then () else
@@ -187,7 +191,7 @@ verifier-apparent-size-too-large _ =
   let (b4, m) = named-monster b3 name testarrayofstring-slot strs in
   let buf = finished (finish b4 m None) in
   outcome "verifier_apparent_size_too_large" [
-    expect-true "under 5200 bytes" (bytes-len-i64 buf < 5200),
+    expect-true "under 5200 bytes" (bytes/len-i64 buf < 5200),
     expect-kind "max_apparent_size 1000000" (verify-with (with-size 1000000) buf monster-schema) "ApparentSizeTooLarge",
     expect-verified "max_apparent_size 1020000" (verify-with (with-size 1020000) buf monster-schema) ]
 
@@ -253,8 +257,8 @@ invalid-utf8 _ =
 truncated-buffer: Unit -> Outcome
 truncated-buffer _ =
   let bytes = finished (example-monster False) in
-  let n = wrapping-sub-i64 (bytes-len-i64 bytes) 8 in
-  let short = bytes-new (nat-of n) in
+  let n = wrapping-sub-i64 (bytes/len-i64 bytes) 8 in
+  let short = bytes/new (nat-of n) in
   let _ = copy-bytes short 0 bytes 0 n in
   outcome "verifier_truncated_buffer" [
     expect-true "the last 8 bytes gone, it does not verify" (is-err (verify short monster-schema)) ]

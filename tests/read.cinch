@@ -9,9 +9,13 @@ import data/bytes
 import data/core
 import data/float
 import data/list
-import data/option
-import data/result
-import data/string
+import data/option hiding (from-list, map)
+import data/result hiding (from, map)
+import data/string hiding (
+  compare, concat, find-byte-from, find-substring-from, get-u8-at, length, load-le64-at,
+  load-u128-at
+)
+import data/string as string
 import flatbuffers/build
 import flatbuffers/error
 import flatbuffers/read
@@ -57,13 +61,13 @@ read-tests cpp python = [
 
 built-checks: Bool -> List (Option String)
 built-checks prefixed = case finished-data (example-monster prefixed) of
-  Err e -> [Some (string-concat "finished: " (error-text e))]
+  Err e -> [Some (string/concat "finished: " (error-text e))]
   Ok buf -> monster-checks buf True prefixed
 
 expect-str: String -> Option String -> String -> Option String
 expect-str what got want = case got of
-  None -> Some (string-concat what ": absent or not UTF-8")
-  Some s -> if s == want then None else Some (string-concat what (string-concat ": got " s))
+  None -> Some (string/concat what ": absent or not UTF-8")
+  Some s -> if s == want then None else Some (string/concat what (string/concat ": got " s))
 
 expect-f64: String -> F64 -> F64 -> Option String
 expect-f64 what got want = expect-true what (feq-f64 got want)
@@ -113,7 +117,7 @@ monster-checks b ident-required prefixed =
 -- | `Test { a, b }`: an i16, an i8, one byte of padding; alignment 2.
 test-struct: I64 -> I64 -> Bytes
 test-struct a bv =
-  let s = bytes-new 4 in
+  let s = bytes/new 4 in
   let _ = store-scalar s 0 2 a in
   let _ = store-scalar s 2 1 bv in
   s
@@ -122,7 +126,7 @@ test-struct a bv =
 -- alignment 8 (`force_align: 8`).
 vec3: Unit -> Bytes
 vec3 _ =
-  let s = bytes-new 32 in
+  let s = bytes/new 32 in
   let _ = store-scalar s 0 4 1065353216 in
   let _ = store-scalar s 4 4 1073741824 in
   let _ = store-scalar s 8 4 1077936128 in

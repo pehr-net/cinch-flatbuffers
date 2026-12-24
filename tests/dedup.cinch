@@ -4,7 +4,7 @@
 
 import data/core
 import data/list
-import data/option
+import data/option hiding (map)
 import flatbuffers/build
 import tests/check
 

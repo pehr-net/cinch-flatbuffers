@@ -24,9 +24,12 @@ import data/bytes
 import data/core
 import data/list
 import data/nat
-import data/option
-import data/result
-import data/string
+import data/option hiding (from-list, map)
+import data/result hiding (from, map)
+import data/string hiding (
+  compare, concat, find-byte-from, find-substring-from, from-i64, from-int, get-u8-at, length,
+  load-le64-at, load-u128-at
+)
 import flatbuffers/build
 import flatbuffers/error
 import flatbuffers/read
@@ -118,7 +121,7 @@ scalar-name n = if eq-i64 n 1 then "u8" else if eq-i64 n 2 then "u16" else if eq
 -- `w` bytes each, aligned to `al`.
 vector-counted: Bytes -> I64 -> I64 -> I64 -> I64 -> I64 -> I64
 vector-counted b osize size pos w al =
-  let len = bytes-len-i64 b in
+  let len = bytes/len-i64 b in
   let s1 = counted len osize size pos 4 4 in
   if s1 < 0 then s1
     else
@@ -174,7 +177,7 @@ string-counted b o size pos =
       let start = wrapping-add-i64 pos 4 in
       let end = wrapping-add-i64 start (read-u32 b pos) in
       if not (utf8-valid-range b start end (nat-of (wrapping-sub-i64 end start))) then (-7)
-        else if not o.onoterm && not (end < bytes-len-i64 b && eq-i64 (read-u8 b end) 0) then (-8)
+        else if not o.onoterm && not (end < bytes/len-i64 b && eq-i64 (read-u8 b end) 0) then (-8)
         else s1
 
 string-fail: Bytes -> I64 -> I64 -> Result FbError Unit
@@ -191,7 +194,7 @@ field-at b tpos at = let off = read-u16 b at in if eq-i64 off 0 then 0 else wrap
 -- | A table's index as a word; one past the words names no table, which the
 -- walk reports as a misuse when it opens it.
 index-word: Nat -> I64
-index-word t = if t <= 9223372036854775807 then nat-to-i64 t else 9223372036854775807
+index-word t = if t <= 9223372036854775807 then nat/to-i64 t else 9223372036854775807
 
 lookup: I64 -> List (I64, Nat) -> Option Nat
 lookup k alts = case alts of
@@ -220,7 +223,7 @@ data Frame
 #[decreases(fuel)]
 run: Bytes -> Options -> Schema -> I64 -> I64 -> I64 -> I64 -> List Field -> Frame -> I64 -> I64 -> I64 -> Nat -> Result FbError Unit
 run b o sc mode a c d fs stack size tables depth fuel = if fuel == 0 then Err ApparentSizeTooLarge else
-  let len = bytes-len-i64 b in
+  let len = bytes/len-i64 b in
   if eq-i64 mode 2 then
       let s1 = counted len o.osize size a 4 4 in
       if s1 < 0 then fail s1 a 4 "i32" else
@@ -326,7 +329,7 @@ run b o sc mode a c d fs stack size tables depth fuel = if fuel == 0 then Err Ap
 widest: List TableDef -> Nat
 widest ts = case ts of
   Nil -> 0
-  Cons t rest -> let w = list-length t.tfields in
+  Cons t rest -> let w = list/length-nat t.tfields in
     let r = widest rest in
     if r < w then w else r
 
@@ -338,7 +341,7 @@ fuel-for o sc = 2 * nat-of o.osize + nat-of o.otables * (widest sc.stables + 3) 
 -- | Verify the root table the offset at `pos` refers to.
 verify-at: Bytes -> Options -> Schema -> I64 -> Result FbError Unit
 verify-at b o sc pos =
-  let s1 = counted (bytes-len-i64 b) o.osize 0 pos 4 4 in
+  let s1 = counted (bytes/len-i64 b) o.osize 0 pos 4 4 in
   if s1 < 0 then fail s1 pos 4 "u32"
     else run b o sc 2 (wrapping-add-i64 pos (read-u32 b pos)) 0 (index-word sc.sroot) Nil Top s1 0 0 (fuel-for o sc)
 

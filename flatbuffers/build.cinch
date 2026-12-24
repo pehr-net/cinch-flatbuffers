@@ -31,9 +31,14 @@ import data/float
 import data/list
 import data/machine
 import data/nat
-import data/option
-import data/result
-import data/string
+import data/option hiding (from-list, map)
+import data/option as option
+import data/result hiding (from, map)
+import data/string hiding (
+  compare, concat, find-byte-from, find-substring-from, from-i64, from-int, get-u8-at, length,
+  load-le64-at, load-u128-at
+)
+import data/string as string
 import flatbuffers/error
 
 export Builder, builder-new, builder-with-capacity, field-slot
@@ -53,7 +58,7 @@ export abs-of, offset-to, sign-extend-i32
 
 -- | `x` as a `Nat`; a negative `x` is 0.
 nat-of: I64 -> Nat
-nat-of x = if 0 <= x then nat-from-i64 x else 0
+nat-of x = if 0 <= x then nat/from-i64 x else 0
 
 -- | Store the low `size` bytes of `v` (1, 2, 4 or 8) at `i`, little-endian.
 -- A store that would fall outside `b` writes nothing.
@@ -67,28 +72,28 @@ store-scalar b i size v =
     else store-u8 b i (bit-and-i64 v 255)
 
 store-u8: Bytes -> I64 -> I64 -> Unit
-store-u8 b i v = if 0 <= i && i < bytes-len-i64 b then bytes-set-u8-at b i (wrapping-i64-to-u8 v) else ()
+store-u8 b i v = if 0 <= i && i < bytes/len-i64 b then bytes/set-u8-at b i (wrapping-i64-to-u8 v) else ()
 
 store-le32: Bytes -> I64 -> I64 -> Unit
 store-le32 b j v =
-  let n = bytes-len b in
+  let n = bytes/len b in
   if 0 <= j && 4 <= n then
       let lim-n = n - 4 in
-      let lim = nat-to-i64 lim-n in
-      if j <= lim then bytes-store-le32-at b j (wrapping-i64-to-u32 v) else ()
+      let lim = nat/to-i64 lim-n in
+      if j <= lim then bytes/store-le32-at b j (wrapping-i64-to-u32 v) else ()
     else ()
 
 store-le64: Bytes -> I64 -> I64 -> Unit
 store-le64 b j v =
-  let n = bytes-len b in
+  let n = bytes/len b in
   if 0 <= j && 8 <= n then
       let lim-n = n - 8 in
-      let lim = nat-to-i64 lim-n in
-      if j <= lim then bytes-store-le64-at b j (wrapping-i64-to-u64 v) else ()
+      let lim = nat/to-i64 lim-n in
+      if j <= lim then bytes/store-le64-at b j (wrapping-i64-to-u64 v) else ()
     else ()
 
 load-u8: Bytes -> I64 -> I64
-load-u8 b i = if 0 <= i && i < bytes-len-i64 b then u8-to-i64 (bytes-get-u8-at b i) else 0
+load-u8 b i = if 0 <= i && i < bytes/len-i64 b then u8-to-i64 (bytes/get-u8-at b i) else 0
 
 -- | The `size`-byte little-endian unsigned value at `i` (0 outside `b`).
 load-scalar: Bytes -> I64 -> I64 -> I64
@@ -113,25 +118,25 @@ join2: I64 -> I64 -> I64
 join2 lo hi = bit-or-i64 lo (wrapping-shl-i64 hi (wrapping-i64-to-u32 8))
 
 -- | The `u32` at `i`, one load under one bound (0 outside `b`), in plain `I64` compares:
--- `bytes-len-i64` is never negative, so `n - 4` cannot wrap and the checker reads
--- `wrapping-sub-i64 n 4` as exactly that, which `bytes-load-le32-at` takes as
--- `i + 4 <= bytes-len-i64 b`. Needs cinch-arrow's patch 0013 on each compiler
+-- `bytes/len-i64` is never negative, so `n - 4` cannot wrap and the checker reads
+-- `wrapping-sub-i64 n 4` as exactly that, which `bytes/load-le32-at` takes as
+-- `i + 4 <= bytes/len-i64 b`. Needs cinch-arrow's patch 0013 on each compiler
 -- (`upstream/stage3`, `upstream/compiler`); the bound sits inline, since a `let`
 -- holding it is not read through.
 load-u32: Bytes -> I64 -> I64
 load-u32 b i =
-  let n = bytes-len-i64 b in
-  if 0 <= i && i <= wrapping-sub-i64 n 4 then u32-to-i64 (bytes-load-le32-at b i) else 0
+  let n = bytes/len-i64 b in
+  if 0 <= i && i <= wrapping-sub-i64 n 4 then u32-to-i64 (bytes/load-le32-at b i) else 0
 
 -- | Copy `n` bytes of `src` from `si` to `dst` at `di`; nothing when either
 -- range falls outside its buffer.
 copy-bytes: Bytes -> I64 -> Bytes -> I64 -> I64 -> Unit
 copy-bytes dst di src si n =
   if 0 <= di && 0 <= si && 0 <= n then
-      let dn = nat-from-i64 di in
-      let sn = nat-from-i64 si in
-      let nn = nat-from-i64 n in
-      if dn + nn <= bytes-len dst && sn + nn <= bytes-len src then bytes-copy-range dst src dn sn nn else ()
+      let dn = nat/from-i64 di in
+      let sn = nat/from-i64 si in
+      let nn = nat/from-i64 n in
+      if dn + nn <= bytes/len dst && sn + nn <= bytes/len src then bytes/copy-range dst src dn sn nn else ()
     else ()
 
 #[decreases(k)]
@@ -251,16 +256,16 @@ side-start = 64
 -- | An empty builder whose buffer starts `n` bytes long.
 builder-with-capacity: I64 -> Builder
 builder-with-capacity n =
-  let buf = bytes-new (nat-of n) in
-  let st = bytes-new 16 in
-  let _ = store-le32 st 0 (bytes-len-i64 buf) in
-  Builder { bbuf = buf, bst = st, bside = bytes-new side-start, bcold = mk-cold NoRev NoRev None False False }
+  let buf = bytes/new (nat-of n) in
+  let st = bytes/new 16 in
+  let _ = store-le32 st 0 (bytes/len-i64 buf) in
+  Builder { bbuf = buf, bst = st, bside = bytes/new side-start, bcold = mk-cold NoRev NoRev None False False }
 
 -- | The builder emptied for reuse, keeping its buffer.
 reset: Builder -> Builder
 reset b =
   let _ = fill-zero b.bbuf (head b) (nat-of (used-space b)) in
-  let _ = set-head b (bytes-len-i64 b.bbuf) in
+  let _ = set-head b (bytes/len-i64 b.bbuf) in
   let _ = set-min-align b 0 in
   let _ = set-field-count b 0 in
   set-cold (set-nested b False) (mk-cold NoRev NoRev None False (forced b))
@@ -275,7 +280,7 @@ field-slot: I64 -> I64
 field-slot id = wrapping-add-i64 4 (wrapping-add-i64 id id)
 
 capacity: Builder -> I64
-capacity b = bytes-len-i64 b.bbuf
+capacity b = bytes/len-i64 b.bbuf
 
 -- | Bytes written so far.
 used-space: Builder -> I64
@@ -325,7 +330,7 @@ claim b pad n al =
               let doubled = wrapping-mul-i64 (capacity b) 2 in
               let floor = if doubled < first-capacity () then first-capacity () else doubled in
               let cap = if need < floor then floor else need in
-              let nb = bytes-new (nat-of cap) in
+              let nb = bytes/new (nat-of cap) in
               let at = wrapping-sub-i64 cap used in
               let _ = copy-bytes nb at b.bbuf h used in
               let _ = set-head b (wrapping-sub-i64 at want) in
@@ -425,7 +430,7 @@ push-offset b target = let b1 = put-offset b target in (b1, used-space b1)
 -- | A struct's bytes, already laid out, aligned to `alignment`.
 put-struct: Builder -> Bytes -> I64 -> Builder
 put-struct b bytes alignment =
-  let n = bytes-len-i64 bytes in
+  let n = bytes/len-i64 bytes in
   let b1 = claim b (pad-for (wrapping-add-i64 (used-space b) n) alignment) n alignment in
   let _ = if failed b1 then () else copy-bytes b1.bbuf (head b1) bytes 0 n in
   b1
@@ -447,7 +452,7 @@ add-field b slot size alignment =
   let at = wrapping-add-i64 (used-space b) (wrapping-add-i64 pad size) in
   let nf = field-count b in
   let pos = wrapping-mul-i64 nf 8 in
-  let b1 = if wrapping-add-i64 pos 8 <= bytes-len-i64 b.bside then b else with-side b (grown-side b.bside) in
+  let b1 = if wrapping-add-i64 pos 8 <= bytes/len-i64 b.bside then b else with-side b (grown-side b.bside) in
   let _ = store-le32 b1.bside pos slot in
   let _ = store-le32 b1.bside (wrapping-add-i64 pos 4) at in
   let _ = set-field-count b1 (wrapping-add-i64 nf 1) in
@@ -456,14 +461,14 @@ add-field b slot size alignment =
 -- | A copy of the field list `side` twice its size.
 grown-side: Bytes -> Bytes
 grown-side side =
-  let n = bytes-len-i64 side in
-  let out = bytes-new (nat-of (wrapping-add-i64 (wrapping-mul-i64 n 2) 8)) in
+  let n = bytes/len-i64 side in
+  let out = bytes/new (nat-of (wrapping-add-i64 (wrapping-mul-i64 n 2) 8)) in
   let _ = copy-bytes out 0 side 0 n in
   out
 
 -- | `b` with a misuse recorded unless a table is under construction.
 in-table: Builder -> String -> Builder
-in-table b what = if nested b then b else fail b (Misuse (string-concat what " must be called inside a table"))
+in-table b what = if nested b then b else fail b (Misuse (string/concat what " must be called inside a table"))
 
 -- | A scalar field written whatever its value.
 slot-scalar-always: Builder -> I64 -> I64 -> I64 -> Builder
@@ -520,7 +525,7 @@ slot-offset b slot target =
 -- | A struct field: its bytes, already laid out, and its alignment.
 slot-struct: Builder -> I64 -> Bytes -> I64 -> Builder
 slot-struct b slot bytes alignment =
-  if nested b && not (failed b) then put-struct (add-field b slot (bytes-len-i64 bytes) alignment) bytes alignment
+  if nested b && not (failed b) then put-struct (add-field b slot (bytes/len-i64 bytes) alignment) bytes alignment
     else in-table b "a struct slot"
 
 -- Tables --------------------------------------------------------------------
@@ -554,7 +559,7 @@ find-vtable: Bytes -> I64 -> I64 -> Revs -> Option I64
 find-vtable buf vt len revs = case revs of
   NoRev -> None
   Rev rev rest ->
-    let old = abs-of (bytes-len-i64 buf) rev in
+    let old = abs-of (bytes/len-i64 buf) rev in
     if eq-i64 (load-scalar buf old 2) len && same-bytes buf vt old (nat-of len) then Some rev
       else find-vtable buf vt len rest
 
@@ -581,7 +586,7 @@ end-table b0 start =
           let _ = store-scalar buf vt 2 len in
           let _ = store-scalar buf (wrapping-add-i64 vt 2) 2 (wrapping-sub-i64 objrev start) in
           let _ = write-fields buf vt objrev b2.bside 0 nf in
-          let table-pos = abs-of (bytes-len-i64 buf) objrev in
+          let table-pos = abs-of (bytes/len-i64 buf) objrev in
           let c = b2.bcold in
           case find-vtable buf vt len c.cvtables of
             Some rev ->
@@ -599,7 +604,7 @@ end-table b0 start =
 required: Builder -> I64 -> I64 -> String -> Builder
 required b table slot name =
   let buf = b.bbuf in
-  let pos = abs-of (bytes-len-i64 buf) table in
+  let pos = abs-of (bytes/len-i64 buf) table in
   let soff = load-scalar buf pos 4 in
   let vt = wrapping-sub-i64 pos (sign-extend-i32 soff) in
   let vlen = load-scalar buf vt 2 in
@@ -628,7 +633,7 @@ end-vector b n =
 
 -- | A string: its UTF-8 bytes, a zero after them, a length in front.
 create-string: Builder -> String -> (Builder, I64)
-create-string b s = create-byte-string b (string-to-bytes s)
+create-string b s = create-byte-string b (string/to-bytes s)
 
 -- | A byte string, laid out as a string is: its length, its bytes and a zero,
 -- padded so the length is aligned to 4, claimed in one step.
@@ -636,7 +641,7 @@ create-byte-string: Builder -> Bytes -> (Builder, I64)
 create-byte-string b0 content =
   if nested b0 then (fail b0 (Misuse "create-string inside a table or vector"), used-space b0)
     else
-      let n = bytes-len-i64 content in
+      let n = bytes/len-i64 content in
       let pad = pad-for (wrapping-add-i64 (used-space b0) (wrapping-add-i64 n 1)) 4 in
       let b1 = claim b0 pad (wrapping-add-i64 n 5) 4 in
       if failed b1 then (b1, used-space b1)
@@ -650,9 +655,9 @@ create-byte-string b0 content =
 -- | The string at revloc `rev`, as bytes.
 string-at: Builder -> I64 -> Bytes
 string-at b rev =
-  let pos = wrapping-sub-i64 (bytes-len-i64 b.bbuf) rev in
+  let pos = wrapping-sub-i64 (bytes/len-i64 b.bbuf) rev in
   let n = load-scalar b.bbuf pos 4 in
-  let out = bytes-new (nat-of n) in
+  let out = bytes/new (nat-of n) in
   let _ = copy-bytes out 0 b.bbuf (wrapping-add-i64 pos 4) n in
   out
 
@@ -660,7 +665,7 @@ string-at b rev =
 -- first one's revloc.
 create-shared-string: Builder -> String -> (Builder, I64)
 create-shared-string b s =
-  let bytes = string-to-bytes s in
+  let bytes = string/to-bytes s in
   case find-string b bytes b.bcold.cstrings of
     Some rev -> (b, rev)
     None ->
@@ -722,11 +727,11 @@ finish-with b0 root ident prefixed =
     else
       let c = b0.bcold in
       let b1 = set-cold b0 (mk-cold NoRev c.cstrings c.cerr c.cfinished c.cforce) in
-      let id-bytes = from-option (bytes-new 0) (map-option string-to-bytes ident) in
-      let to-align = wrapping-add-i64 4 (wrapping-add-i64 (if prefixed then 4 else 0) (bytes-len-i64 id-bytes)) in
+      let id-bytes = option/from (bytes/new 0) (option/map string/to-bytes ident) in
+      let to-align = wrapping-add-i64 4 (wrapping-add-i64 (if prefixed then 4 else 0) (bytes/len-i64 id-bytes)) in
       let b2 = align b1 to-align (min-align b1) in
-      let b3 = claim b2 0 (bytes-len-i64 id-bytes) 0 in
-      let _ = if failed b3 then () else copy-bytes b3.bbuf (head b3) id-bytes 0 (bytes-len-i64 id-bytes) in
+      let b3 = claim b2 0 (bytes/len-i64 id-bytes) 0 in
+      let _ = if failed b3 then () else copy-bytes b3.bbuf (head b3) id-bytes 0 (bytes/len-i64 id-bytes) in
       let b4 = put-offset b3 root in
       let b5 = if prefixed then put-scalar b4 4 (used-space b4) else b4 in
       set-finished b5 True
@@ -747,7 +752,7 @@ finish-minimal b root = finish-with b root None False
 unfinished-data: Builder -> Bytes
 unfinished-data b =
   let n = used-space b in
-  let out = bytes-new (nat-of n) in
+  let out = bytes/new (nat-of n) in
   let _ = copy-bytes out 0 b.bbuf (head b) n in
   out
 
