@@ -7,8 +7,8 @@ import data/list
 import data/nat
 import data/option hiding (from-list, map)
 import data/string hiding (
-  compare, concat, find-byte-from, find-substring-from, from-i64, from-int, get-u8-at, length,
-  load-le64-at, load-u128-at
+  Builder, compare, concat, find-byte-from, find-substring-from, from-i64, from-int,
+  get-u8-at, length, load-le64-at, load-u128-at
 )
 import data/string as string
 import flatbuffers/build

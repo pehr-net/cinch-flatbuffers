@@ -17,7 +17,7 @@ import data/float
 import data/machine
 import data/option hiding (from-list)
 import data/string hiding (
-  compare, find-byte-from, find-substring-from, get-u8-at, load-le64-at, load-u128-at
+  Builder, compare, find-byte-from, find-substring-from, get-u8-at, load-le64-at, load-u128-at
 )
 import data/string as string
 import flatbuffers/build
