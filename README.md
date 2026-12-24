@@ -133,17 +133,12 @@ are computed):
 
 Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
-| case: what it times | cinch-flatbuffers, median ms per call | flatbuffers-rs, median ms per call | flatbuffers-py, median ms per call |
-|---|---|---|---|
-| read every field of the example monster, 200,000 times (read) | 2.38 | 24.6 | 1984 |
-| build 20,000 example monsters, each in a new builder (build) | 59.8 | 5.25 | 1125 |
+**read and build the FlatBuffers example message, its monster, `flatbuffers/compare/2026-12-23T1650-chatg`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than flatbuffers-rs in 1 of 2 cases and slower in 1; faster than flatbuffers-py in 2 of 2 cases. A time is the median of 10 launches' medians, each over 20 rounds; a ratio is each launch's median of its rounds paired, then the median over launches, and below 1 Cinch is faster.
 
-Cinch's time over each other implementation's, each launch's median of its rounds paired, then the median over launches; below 1, Cinch is faster:
-
-| case: what it times | Cinch / flatbuffers-rs, time ratio, lower is faster | Cinch / flatbuffers-py, time ratio, lower is faster |
-|---|---|---|
-| read every field of the example monster, 200,000 times (read) | 0.0962 | 0.00119 |
-| build 20,000 example monsters, each in a new builder (build) | 11.4 | 0.0532 |
+| case: what it times | cinch-flatbuffers, ms per call | flatbuffers-rs, ms per call | Cinch / flatbuffers-rs, time ratio, below 1 = Cinch faster | flatbuffers-py, ms per call | Cinch / flatbuffers-py, time ratio, below 1 = Cinch faster |
+|---|---|---|---|---|---|
+| read every field of the example monster, 200,000 times (read) | 2.38 | 24.6 | 0.0962 | 1984 | 0.00119 |
+| build 20,000 example monsters, each in a new builder (build) | 59.8 | 5.25 | 11.4 | 1125 | 0.0532 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 

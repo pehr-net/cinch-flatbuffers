@@ -26,19 +26,12 @@ Reference: `flatbuffers/compare/2026-12-23T1650-chatg`.
 
 Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
-Milliseconds per call, median of 10 launches' medians, each over 20 rounds:
+**read and build the FlatBuffers example message, its monster, `flatbuffers/compare/2026-12-23T1650-chatg`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than flatbuffers-rs in 1 of 2 cases and slower in 1; faster than flatbuffers-py in 2 of 2 cases. A time is the median of 10 launches' medians, each over 20 rounds; a ratio is each launch's median of its rounds paired, then the median over launches, and below 1 Cinch is faster.
 
-| case: what it times | cinch-flatbuffers, median ms per call | flatbuffers-rs, median ms per call | flatbuffers-py, median ms per call |
-|---|---|---|---|
-| read every field of the example monster, 200,000 times (read) | 2.38 | 24.6 | 1984 |
-| build 20,000 example monsters, each in a new builder (build) | 59.8 | 5.25 | 1125 |
-
-Cinch's time over each other implementation's, each launch's median of its rounds paired, then the median over launches; below 1, Cinch is faster:
-
-| case: what it times | Cinch / flatbuffers-rs, time ratio, lower is faster | Cinch / flatbuffers-py, time ratio, lower is faster |
-|---|---|---|
-| read every field of the example monster, 200,000 times (read) | 0.0962 | 0.00119 |
-| build 20,000 example monsters, each in a new builder (build) | 11.4 | 0.0532 |
+| case: what it times | cinch-flatbuffers, ms per call | flatbuffers-rs, ms per call | Cinch / flatbuffers-rs, time ratio, below 1 = Cinch faster | flatbuffers-py, ms per call | Cinch / flatbuffers-py, time ratio, below 1 = Cinch faster |
+|---|---|---|---|---|---|
+| read every field of the example monster, 200,000 times (read) | 2.38 | 24.6 | 0.0962 | 1984 | 0.00119 |
+| build 20,000 example monsters, each in a new builder (build) | 59.8 | 5.25 | 11.4 | 1125 | 0.0532 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
@@ -67,19 +60,12 @@ Reference: `flatbuffers/compare/2026-12-23T1533-cincha`.
 
 Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
-Milliseconds per call, median of the rounds:
+**read and build the FlatBuffers example message, its monster, `flatbuffers/compare/2026-12-23T1533-cincha`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than flatbuffers-rs in 1 of 2 cases and slower in 1; faster than flatbuffers-py in 2 of 2 cases; faster than flatbuffers-rs-shim in 0 of 2 cases and slower in 1; faster than flatbuffers-py-shim in 2 of 2 cases. A time is the median of the rounds; a ratio is the median of the rounds paired, and below 1 Cinch is faster.
 
-| case: what it times | cinch-flatbuffers, median ms per call | flatbuffers-rs, median ms per call | flatbuffers-py, median ms per call | flatbuffers-rs-shim, median ms per call | flatbuffers-py-shim, median ms per call |
-|---|---|---|---|---|---|
-| read every field of the example monster, 200,000 times (read) | 2.69 | 45.0 | 3126 | 2.65 | 1925 |
-| build 20,000 example monsters, each in a new builder (build) | 84.9 | 6.45 | 1772 | 5.91 | 1289 |
-
-Cinch's time over each other implementation's, the median of the rounds paired; below 1, Cinch is faster:
-
-| case: what it times | Cinch / flatbuffers-rs, time ratio, lower is faster | Cinch / flatbuffers-py, time ratio, lower is faster | Cinch / flatbuffers-rs-shim, time ratio, lower is faster | Cinch / flatbuffers-py-shim, time ratio, lower is faster |
-|---|---|---|---|---|
-| read every field of the example monster, 200,000 times (read) | 0.0597 | 0.000862 | ≈ 1.02 | 0.00141 |
-| build 20,000 example monsters, each in a new builder (build) | 13.2 | 0.0475 | 14.2 | 0.0656 |
+| case: what it times | cinch-flatbuffers, ms per call | flatbuffers-rs, ms per call | Cinch / flatbuffers-rs, time ratio, below 1 = Cinch faster | flatbuffers-py, ms per call | Cinch / flatbuffers-py, time ratio, below 1 = Cinch faster | flatbuffers-rs-shim, ms per call | Cinch / flatbuffers-rs-shim, time ratio, below 1 = Cinch faster | flatbuffers-py-shim, ms per call | Cinch / flatbuffers-py-shim, time ratio, below 1 = Cinch faster |
+|---|---|---|---|---|---|---|---|---|---|
+| read every field of the example monster, 200,000 times (read) | 2.69 | 45.0 | 0.0597 | 3126 | 0.000862 | 2.65 | ≈ 1.02 | 1925 | 0.00141 |
+| build 20,000 example monsters, each in a new builder (build) | 84.9 | 6.45 | 13.2 | 1772 | 0.0475 | 5.91 | 14.2 | 1289 | 0.0656 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs) except those marked ≈.
 
@@ -105,19 +91,12 @@ Reference: `flatbuffers/compare/2026-12-23T1321-chatg`.
 
 Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
-Milliseconds per call, median of the rounds:
+**read and build the FlatBuffers example message, its monster, `flatbuffers/compare/2026-12-23T1321-chatg`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than flatbuffers-rs in 0 of 2 cases and slower in 2; faster than flatbuffers-py in 2 of 2 cases. A time is the median of the rounds; a ratio is the median of the rounds paired, and below 1 Cinch is faster.
 
-| case: what it times | cinch-flatbuffers, median ms per call | flatbuffers-rs, median ms per call | flatbuffers-py, median ms per call |
-|---|---|---|---|
-| read every field of the example monster, 200,000 times (read) | 2.81 | 1.67 | 1477 |
-| build 20,000 example monsters, each in a new builder (build) | 68.3 | 5.61 | 1017 |
-
-Cinch's time over each other implementation's, the median of the rounds paired; below 1, Cinch is faster:
-
-| case: what it times | Cinch / flatbuffers-rs, time ratio, lower is faster | Cinch / flatbuffers-py, time ratio, lower is faster |
-|---|---|---|
-| read every field of the example monster, 200,000 times (read) | 1.68 | 0.00188 |
-| build 20,000 example monsters, each in a new builder (build) | 12.1 | 0.0671 |
+| case: what it times | cinch-flatbuffers, ms per call | flatbuffers-rs, ms per call | Cinch / flatbuffers-rs, time ratio, below 1 = Cinch faster | flatbuffers-py, ms per call | Cinch / flatbuffers-py, time ratio, below 1 = Cinch faster |
+|---|---|---|---|---|---|
+| read every field of the example monster, 200,000 times (read) | 2.81 | 1.67 | 1.68 | 1477 | 0.00188 |
+| build 20,000 example monsters, each in a new builder (build) | 68.3 | 5.61 | 12.1 | 1017 | 0.0671 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
