@@ -10,9 +10,12 @@
 -- A buffer that verifies reads through flatbuffers/read without a read
 -- outside it, for every field the schema names.
 --
--- The walk is one loop over a stack of tasks, depth first, so it visits
--- fields and reports the first error in the order Rust's recursion does.
--- It ends because every task but a table's bookkeeping adds at least one byte
+-- The walk is one loop, depth first, so it visits fields and reports the
+-- first error in the order Rust's recursion does. Its state is words passed
+-- from step to step, and a step builds nothing on the way to `Ok`: one frame
+-- for each table or vector of offsets it enters is the whole allocation, so a
+-- verification allocates per table, not per field.
+-- It ends because every step but a table's bookkeeping adds at least one byte
 -- to the apparent size, which `osize` caps, and the bookkeeping is bounded by
 -- `otables` times the widest table's field count: that sum is the loop's fuel.
 
@@ -81,231 +84,244 @@ data Options = { odepth: I64, otables: I64, osize: I64, onoterm: Bool }
 default-options: Options
 default-options = Options { odepth = 64, otables = 1000000, osize = 2147483648, onoterm = False }
 
--- The walk's state and its steps ------------------------------------------------
-
--- | Bytes looked at so far, tables visited, tables open.
-data VState = { vsize: I64, vtables: I64, vdepth: I64 }
-
-mk-state: I64 -> I64 -> I64 -> VState
-mk-state size tables depth = VState { vsize = size, vtables = tables, vdepth = depth }
-
--- | What is left to do, most urgent first.
-data Job
-  | Visit Nat I64
-  | Fields I64 I64 I64 (List Field)
-  | Leave
-  | Value I64 FieldType
-  | Elems I64 I64 Elem
-
--- | A step's result: tasks to do before the rest, and the state after it.
-data Step = { ntasks: List Job, nstate: VState }
-
-step-of: List Job -> VState -> Result FbError Step
-step-of ts s = Ok (Step { ntasks = ts, nstate = s })
-
--- | A position found, with the state after finding it; 0 when absent.
-data Found = { fstate: VState, fat: I64 }
-
-found: VState -> I64 -> Result FbError Found
-found s at = Ok (Found { fstate = s, fat = at })
-
--- | A vector's elements: where they start and how many.
-data Span = { sstate: VState, sstart: I64, slen: I64 }
-
 -- Checks ------------------------------------------------------------------------
+--
+-- A check returns the bytes looked at after it, or a code below 0 naming the
+-- test that failed, and the caller builds the error only then: the success
+-- path allocates nothing. Codes: -1 unaligned, -2 outside the buffer, -3 over
+-- `osize`; a vector's elements give -4 to -6 for the same three, a string's
+-- -7 for invalid UTF-8 and -8 for a missing terminator.
 
--- | `size` bytes at `pos` lie inside the buffer; they count toward `osize`.
-range-in: Bytes -> Options -> VState -> I64 -> I64 -> Result FbError VState
-range-in b o s pos size =
-  let end = wrapping-add-i64 pos size in
-  if pos < 0 || bytes-len-i64 b < end then Err (RangeOutOfBounds pos end)
+-- | `w` bytes at `pos`, aligned to `al` (a power of two, 1 for none), inside
+-- a buffer of `len` bytes, with `size` looked at before.
+counted: I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64
+counted len osize size pos w al =
+  let end = wrapping-add-i64 pos w in
+  if not (eq-i64 (bit-and-i64 pos (wrapping-sub-i64 al 1)) 0) then (-1)
+    else if pos < 0 || len < end then (-2)
     else
-      let n = wrapping-add-i64 s.vsize size in
-      if o.osize < n then Err ApparentSizeTooLarge else Ok (mk-state n s.vtables s.vdepth)
+      let n = wrapping-add-i64 size w in
+      if osize < n then (-3) else n
 
--- | `pos` is a multiple of `al`, a power of two; `what` names the type.
-aligned: I64 -> I64 -> String -> Result FbError Unit
-aligned pos al what =
-  if eq-i64 (bit-and-i64 pos (wrapping-sub-i64 al 1)) 0 then Ok () else Err (Unaligned pos what)
-
--- | A scalar of `size` bytes at `pos`: aligned to its size, inside the buffer.
-in-buf: Bytes -> Options -> VState -> I64 -> I64 -> String -> Result FbError VState
-in-buf b o s pos size what = do
-  _ <-? aligned pos size what
-  range-in b o s pos size
+-- | The error `counted` reported as `code` for `w` bytes at `pos`; `what`
+-- names the type.
+fail: I64 -> I64 -> I64 -> String -> Result FbError Unit
+fail code pos w what =
+  if eq-i64 code (-1) then Err (Unaligned pos what)
+    else if eq-i64 code (-2) then Err (RangeOutOfBounds pos (wrapping-add-i64 pos w))
+    else Err ApparentSizeTooLarge
 
 scalar-name: I64 -> String
 scalar-name n = if eq-i64 n 1 then "u8" else if eq-i64 n 2 then "u16" else if eq-i64 n 4 then "u32" else "u64"
 
--- | The position the unsigned offset at `pos` refers to.
-uoffset: Bytes -> Options -> VState -> I64 -> Result FbError Found
-uoffset b o s pos = do
-  s1 <-? in-buf b o s pos 4 "u32"
-  found s1 (wrapping-add-i64 pos (read-u32 b pos))
+-- | The vector whose length is at `pos`: the length, then its elements of
+-- `w` bytes each, aligned to `al`.
+vector-counted: Bytes -> I64 -> I64 -> I64 -> I64 -> I64 -> I64
+vector-counted b osize size pos w al =
+  let len = bytes-len-i64 b in
+  let s1 = counted len osize size pos 4 4 in
+  if s1 < 0 then s1
+    else
+      let s2 = counted len osize s1 (wrapping-add-i64 pos 4) (wrapping-mul-i64 (read-u32 b pos) w) al in
+      if s2 < 0 then wrapping-sub-i64 s2 3 else s2
 
--- | The vtable the table at `pos` names, inside the buffer.
-deref-soffset: Bytes -> Options -> VState -> I64 -> Result FbError Found
-deref-soffset b o s pos = do
-  s1 <-? in-buf b o s pos 4 "i32"
-  let off = read-i32 b pos
-  let x = wrapping-sub-i64 pos off
-  if x < 0 || bytes-len-i64 b <= x then Err (SignedOffsetOutOfBounds off pos) else found s1 x
+vector-fail: Bytes -> I64 -> I64 -> I64 -> String -> Result FbError Unit
+vector-fail b code pos w what =
+  if (-4) < code then fail code pos 4 "u32"
+    else fail (wrapping-add-i64 code 3) (wrapping-add-i64 pos 4) (wrapping-mul-i64 (read-u32 b pos) w) what
 
--- | The length at `pos` and the elements after it, `size` bytes each,
--- aligned to `al`.
-vector-range: Bytes -> Options -> VState -> I64 -> I64 -> I64 -> String -> Result FbError Span
-vector-range b o s pos size al what = do
-  s1 <-? in-buf b o s pos 4 "u32"
-  let n = read-u32 b pos
-  let start = wrapping-add-i64 pos 4
-  _ <-? aligned start al what
-  s2 <-? range-in b o s1 start (wrapping-mul-i64 n size)
-  Ok (Span { sstate = s2, sstart = start, slen = n })
+-- | The width of the UTF-8 sequence at `i`, ending by `end`; 0 when it is
+-- not well formed (the Unicode Standard's table 3-7: no overlong form, no
+-- surrogate, nothing past U+10FFFF).
+utf8-width: Bytes -> I64 -> I64 -> I64
+utf8-width b i end =
+  let c0 = read-u8 b i in
+  if c0 < 128 then 1
+    else
+      let n = if c0 < 194 then 0 else if c0 < 224 then 2 else if c0 < 240 then 3 else if c0 < 245 then 4 else 0 in
+      let lo = if eq-i64 c0 224 then 160 else if eq-i64 c0 240 then 144 else 128 in
+      let hi = if eq-i64 c0 237 then 159 else if eq-i64 c0 244 then 143 else 191 in
+      let c1 = read-u8 b (wrapping-add-i64 i 1) in
+      if eq-i64 n 0 || end < wrapping-add-i64 i n || c1 < lo || hi < c1 then 0
+        else if eq-i64 n 2 then 2
+        else if not (utf8-cont (read-u8 b (wrapping-add-i64 i 2))) then 0
+        else if eq-i64 n 3 then 3
+        else if utf8-cont (read-u8 b (wrapping-add-i64 i 3)) then 4
+        else 0
+
+utf8-cont: I64 -> Bool
+utf8-cont c = 128 <= c && c < 192
+
+-- | The bytes from `i` to `end` are UTF-8, read where they lie; `k`, the
+-- bytes left, bounds the loop. The stdlib validates a whole `Bytes` or one to
+-- its end, so a string inside a buffer would be copied out first; this checks
+-- the range in place.
+#[decreases(k)]
+utf8-valid-range: Bytes -> I64 -> I64 -> Nat -> Bool
+utf8-valid-range b i end k =
+  if k == 0 || end <= i then True
+    else
+      let w = utf8-width b i end in
+      if w <= 0 then False else utf8-valid-range b (wrapping-add-i64 i w) end (k - 1)
 
 -- | The string whose length is at `pos`: inside the buffer, UTF-8, and
 -- followed by a zero unless `onoterm`.
-check-string: Bytes -> Options -> VState -> I64 -> Result FbError VState
-check-string b o s pos = do
-  sp <-? vector-range b o s pos 1 1 "u8"
-  let end = wrapping-add-i64 sp.sstart sp.slen
-  let copy = bytes-new (nat-of sp.slen)
-  let _ = copy-bytes copy 0 b sp.sstart sp.slen
-  let terminated = end < bytes-len-i64 b && eq-i64 (read-u8 b end) 0
-  if is-none (string-from-bytes copy) then Err (Utf8Error sp.sstart)
-    else if not o.onoterm && not terminated then Err (MissingNullTerminator sp.sstart)
-    else Ok sp.sstate
+string-counted: Bytes -> Options -> I64 -> I64 -> I64
+string-counted b o size pos =
+  let s1 = vector-counted b o.osize size pos 1 1 in
+  if s1 < 0 then s1
+    else
+      let start = wrapping-add-i64 pos 4 in
+      let end = wrapping-add-i64 start (read-u32 b pos) in
+      if not (utf8-valid-range b start end (nat-of (wrapping-sub-i64 end start))) then (-7)
+        else if not o.onoterm && not (end < bytes-len-i64 b && eq-i64 (read-u8 b end) 0) then (-8)
+        else s1
 
--- | Where field `slot` of the table at `tpos` is, 0 when it is absent.
-deref-field: Bytes -> Options -> VState -> I64 -> I64 -> I64 -> I64 -> Result FbError Found
-deref-field b o s tpos vt vlen slot =
-  if slot < vlen then do
-      s1 <-? in-buf b o s (wrapping-add-i64 vt slot) 2 "u16"
-      let off = read-u16 b (wrapping-add-i64 vt slot)
-      found s1 (if eq-i64 off 0 then 0 else wrapping-add-i64 tpos off)
-    else found s 0
+string-fail: Bytes -> I64 -> I64 -> Result FbError Unit
+string-fail b code pos =
+  if (-7) < code then vector-fail b code pos 1 "u8"
+    else if eq-i64 code (-7) then Err (Utf8Error (wrapping-add-i64 pos 4))
+    else Err (MissingNullTerminator (wrapping-add-i64 pos 4))
 
--- Steps -------------------------------------------------------------------------
+-- | Where the field whose vtable entry is at `at` lies in the table at
+-- `tpos`, 0 when its entry is 0.
+field-at: Bytes -> I64 -> I64 -> I64
+field-at b tpos at = let off = read-u16 b at in if eq-i64 off 0 then 0 else wrapping-add-i64 tpos off
 
--- | Open the table at `pos`: its vtable checked, counted and its depth
--- entered; its fields and then its closing are the next tasks.
-visit-table: Bytes -> Options -> Schema -> VState -> Nat -> I64 -> Result FbError Step
-visit-table b o sc s tidx pos = do
-  r <-? deref-soffset b o s pos
-  let vt = r.fat
-  s2 <-? in-buf b o r.fstate vt 2 "u16"
-  let vlen = read-u16 b vt
-  _ <-? aligned (wrapping-add-i64 vt vlen) 2 "u16"
-  s3 <-? range-in b o s2 vt vlen
-  let tables = wrapping-add-i64 s3.vtables 1
-  let depth = wrapping-add-i64 s3.vdepth 1
-  if o.otables < tables then Err TooManyTables
-    else if o.odepth < depth then Err DepthLimitReached
-    else case nth tidx sc.stables of
-      None -> Err (Misuse "the schema names a table it does not define")
-      Some def -> step-of [Fields pos vt vlen def.tfields, Leave] (mk-state s3.vsize tables depth)
-
--- | The next field of the table at `tpos`: its value queued if present.
-field-step: Bytes -> Options -> VState -> I64 -> I64 -> I64 -> Field -> List Field -> Result FbError Step
-field-step b o s tpos vt vlen f more = case f.ftype of
-  FUnion alts -> union-step b o s tpos vt vlen f alts more
-  ty -> do
-    d <-? deref-field b o s tpos vt vlen (field-slot f.fid)
-    let rest = Fields tpos vt vlen more
-    if eq-i64 d.fat 0 then (if f.frequired then Err (MissingRequiredField f.fname) else step-of [rest] d.fstate)
-      else step-of [Value d.fat ty, rest] d.fstate
+-- | A table's index as a word; one past the words names no table, which the
+-- walk reports as a misuse when it opens it.
+index-word: Nat -> I64
+index-word t = if t <= 9223372036854775807 then nat-to-i64 t else 9223372036854775807
 
 lookup: I64 -> List (I64, Nat) -> Option Nat
 lookup k alts = case alts of
   Nil -> None
   Cons (key, t) rest -> if eq-i64 key k then Some t else lookup k rest
 
--- | A union: its value and its discriminant both present or both absent; a
--- discriminant naming a table queues that table, any other is accepted.
-union-step: Bytes -> Options -> VState -> I64 -> I64 -> I64 -> Field -> List (I64, Nat) -> List Field -> Result FbError Step
-union-step b o s tpos vt vlen f alts more = do
-  dv <-? deref-field b o s tpos vt vlen (field-slot f.fid)
-  dk <-? deref-field b o dv.fstate tpos vt vlen (field-slot (wrapping-sub-i64 f.fid 1))
-  let rest = Fields tpos vt vlen more
-  let has-v = not (eq-i64 dv.fat 0)
-  let has-k = not (eq-i64 dk.fat 0)
-  if not has-v && not has-k then (if f.frequired then Err (MissingRequiredField f.fname) else step-of [rest] dk.fstate)
-    else if has-v && has-k then union-value b o dk.fstate dk.fat dv.fat alts rest
-    else Err (InconsistentUnion f.fname)
+-- The walk ----------------------------------------------------------------------
 
-union-value: Bytes -> Options -> VState -> I64 -> I64 -> List (I64, Nat) -> Job -> Result FbError Step
-union-value b o s kpos vpos alts rest = do
-  s1 <-? in-buf b o s kpos 1 "u8"
-  case lookup (read-u8 b kpos) alts of
-    None -> step-of [rest] s1
-    Some t -> step-of [Value vpos (FTable t), rest] s1
+-- | What the walk returns to when the table or vector in hand is done: a mode
+-- and its three words and fields, as `run` takes them.
+data Frame
+  | Top
+  | Resume I64 I64 I64 I64 (List Field) Frame
 
--- | The value of a field whose bytes start at `pos`.
-value-step: Bytes -> Options -> VState -> I64 -> FieldType -> Result FbError Step
-value-step b o s pos ty = case ty of
-  FScalar n -> do
-    s1 <-? in-buf b o s pos n (scalar-name n)
-    step-of Nil s1
-  FStruct n -> do
-    s1 <-? range-in b o s pos n
-    step-of Nil s1
-  FString -> do
-    u <-? uoffset b o s pos
-    s1 <-? check-string b o u.fstate u.fat
-    step-of Nil s1
-  FTable t -> do
-    u <-? uoffset b o s pos
-    step-of [Visit t u.fat] u.fstate
-  FVector e -> do
-    u <-? uoffset b o s pos
-    vector-step b o u.fstate u.fat e
-  FUnion _ -> Err (Misuse "a union is verified as a table's field")
-
-vector-step: Bytes -> Options -> VState -> I64 -> Elem -> Result FbError Step
-vector-step b o s pos e = case e of
-  EScalar n -> do
-    sp <-? vector-range b o s pos n n (scalar-name n)
-    step-of Nil sp.sstate
-  EStruct n -> do
-    sp <-? vector-range b o s pos n 1 "struct"
-    step-of Nil sp.sstate
-  _ -> do
-    sp <-? vector-range b o s pos 4 4 "ForwardsUOffset"
-    step-of [Elems sp.sstart sp.slen e] sp.sstate
-
--- | The next of `n` offset elements at `pos`.
-elem-step: Bytes -> Options -> VState -> I64 -> I64 -> Elem -> Result FbError Step
-elem-step b o s pos n e =
-  if n <= 0 then step-of Nil s
-    else do
-      u <-? uoffset b o s pos
-      let rest = Elems (wrapping-add-i64 pos 4) (wrapping-sub-i64 n 1) e
-      elem-value b o u.fstate u.fat e rest
-
-elem-value: Bytes -> Options -> VState -> I64 -> Elem -> Job -> Result FbError Step
-elem-value b o s at e rest = case e of
-  ETable t -> step-of [Visit t at, rest] s
-  _ -> do
-    s1 <-? check-string b o s at
-    step-of [rest] s1
-
-step: Bytes -> Options -> Schema -> Job -> VState -> Result FbError Step
-step b o sc t s = case t of
-  Visit tidx pos -> visit-table b o sc s tidx pos
-  Fields tpos vt vlen fs -> (case fs of
-    Nil -> step-of Nil s
-    Cons f more -> field-step b o s tpos vt vlen f more)
-  Leave -> step-of Nil (mk-state s.vsize s.vtables (wrapping-sub-i64 s.vdepth 1))
-  Value pos ty -> value-step b o s pos ty
-  Elems pos n e -> elem-step b o s pos n e
-
+-- | One loop over the buffer, depth first. It is in one of three modes:
+--
+-- * 0, in a table: `a` its position, `c` its vtable, `d` the vtable's length,
+--   `fs` the fields still to verify;
+-- * 1, in a vector of offsets: `a` the next element's offset, `c` how many
+--   are left, `d` a table's index, or -1 for strings;
+-- * 2, opening the table at `a`, of index `d`.
+--
+-- `size`, `tables` and `depth` are the bytes looked at, the tables visited and
+-- those open. Entering a table or a vector of offsets pushes the mode in hand
+-- on `stack`, one frame; nothing else allocates on the way to `Ok`.
 #[decreases(fuel)]
-run: Bytes -> Options -> Schema -> List Job -> VState -> Nat -> Result FbError Unit
-run b o sc tasks s fuel = if fuel == 0 then Err ApparentSizeTooLarge else
-  case tasks of
-    Nil -> Ok ()
-    Cons t rest -> case step b o sc t s of
-      Err e -> Err e
-      Ok next -> run b o sc (append-list next.ntasks rest) next.nstate (fuel - 1)
+run: Bytes -> Options -> Schema -> I64 -> I64 -> I64 -> I64 -> List Field -> Frame -> I64 -> I64 -> I64 -> Nat -> Result FbError Unit
+run b o sc mode a c d fs stack size tables depth fuel = if fuel == 0 then Err ApparentSizeTooLarge else
+  let len = bytes-len-i64 b in
+  if eq-i64 mode 2 then
+      let s1 = counted len o.osize size a 4 4 in
+      if s1 < 0 then fail s1 a 4 "i32" else
+      let off = read-i32 b a in
+      let vt = wrapping-sub-i64 a off in
+      if vt < 0 || len <= vt then Err (SignedOffsetOutOfBounds off a) else
+      let s2 = counted len o.osize s1 vt 2 2 in
+      if s2 < 0 then fail s2 vt 2 "u16" else
+      let vlen = read-u16 b vt in
+      let vend = wrapping-add-i64 vt vlen in
+      if not (eq-i64 (bit-and-i64 vend 1) 0) then Err (Unaligned vend "u16") else
+      let s3 = counted len o.osize s2 vt vlen 1 in
+      if s3 < 0 then fail s3 vt vlen "" else
+      let tables1 = wrapping-add-i64 tables 1 in
+      let depth1 = wrapping-add-i64 depth 1 in
+      if o.otables < tables1 then Err TooManyTables
+        else if o.odepth < depth1 then Err DepthLimitReached
+        else case nth (nat-of d) sc.stables of
+          None -> Err (Misuse "the schema names a table it does not define")
+          Some def -> run b o sc 0 a vt vlen def.tfields stack s3 tables1 depth1 (fuel - 1)
+    else if eq-i64 mode 1 then
+      if c <= 0 then (case stack of
+          Top -> Ok ()
+          Resume m a1 c1 d1 fs1 rest -> run b o sc m a1 c1 d1 fs1 rest size tables depth (fuel - 1))
+        else
+          let s1 = counted len o.osize size a 4 4 in
+          if s1 < 0 then fail s1 a 4 "u32" else
+          let at = wrapping-add-i64 a (read-u32 b a) in
+          let a1 = wrapping-add-i64 a 4 in
+          let c1 = wrapping-sub-i64 c 1 in
+          if d < 0 then
+              let s2 = string-counted b o s1 at in
+              if s2 < 0 then string-fail b s2 at else run b o sc 1 a1 c1 d fs stack s2 tables depth (fuel - 1)
+            else
+              let back = if 0 < c1 then Resume 1 a1 c1 d Nil stack else stack in
+              run b o sc 2 at 0 d Nil back s1 tables depth (fuel - 1)
+    else case fs of
+      Nil -> (case stack of
+        Top -> Ok ()
+        Resume m a1 c1 d1 fs1 rest -> run b o sc m a1 c1 d1 fs1 rest size tables (wrapping-sub-i64 depth 1) (fuel - 1))
+      Cons f more ->
+        let vt-at = wrapping-add-i64 c (field-slot f.fid) in
+        let s1 = if field-slot f.fid < d then counted len o.osize size vt-at 2 2 else size in
+        if s1 < 0 then fail s1 vt-at 2 "u16" else
+        let fp = if field-slot f.fid < d then field-at b a vt-at else 0 in
+        case f.ftype of
+          FUnion alts ->
+            let kslot = field-slot (wrapping-sub-i64 f.fid 1) in
+            let kt-at = wrapping-add-i64 c kslot in
+            let s2 = if kslot < d then counted len o.osize s1 kt-at 2 2 else s1 in
+            if s2 < 0 then fail s2 kt-at 2 "u16" else
+            let kp = if kslot < d then field-at b a kt-at else 0 in
+            if eq-i64 fp 0 && eq-i64 kp 0 then
+                (if f.frequired then Err (MissingRequiredField f.fname) else run b o sc 0 a c d more stack s2 tables depth (fuel - 1))
+              else if eq-i64 fp 0 || eq-i64 kp 0 then Err (InconsistentUnion f.fname)
+              else
+                let s3 = counted len o.osize s2 kp 1 1 in
+                if s3 < 0 then fail s3 kp 1 "u8" else
+                (case lookup (read-u8 b kp) alts of
+                  None -> run b o sc 0 a c d more stack s3 tables depth (fuel - 1)
+                  Some t ->
+                    let s4 = counted len o.osize s3 fp 4 4 in
+                    if s4 < 0 then fail s4 fp 4 "u32" else
+                    run b o sc 2 (wrapping-add-i64 fp (read-u32 b fp)) 0 (index-word t) Nil (Resume 0 a c d more stack) s4 tables depth (fuel - 1))
+          ty ->
+            if eq-i64 fp 0 then
+                (if f.frequired then Err (MissingRequiredField f.fname) else run b o sc 0 a c d more stack s1 tables depth (fuel - 1))
+              else case ty of
+                FScalar n ->
+                  let s2 = counted len o.osize s1 fp n n in
+                  if s2 < 0 then fail s2 fp n (scalar-name n) else run b o sc 0 a c d more stack s2 tables depth (fuel - 1)
+                FStruct n ->
+                  let s2 = counted len o.osize s1 fp n 1 in
+                  if s2 < 0 then fail s2 fp n "" else run b o sc 0 a c d more stack s2 tables depth (fuel - 1)
+                FUnion _ -> Err (Misuse "a union is verified as a table's field")
+                _ ->
+                  let s2 = counted len o.osize s1 fp 4 4 in
+                  if s2 < 0 then fail s2 fp 4 "u32" else
+                  let at = wrapping-add-i64 fp (read-u32 b fp) in
+                  case ty of
+                    FString ->
+                      let s3 = string-counted b o s2 at in
+                      if s3 < 0 then string-fail b s3 at else run b o sc 0 a c d more stack s3 tables depth (fuel - 1)
+                    FTable t -> run b o sc 2 at 0 (index-word t) Nil (Resume 0 a c d more stack) s2 tables depth (fuel - 1)
+                    FVector e -> (case e of
+                      EScalar n ->
+                        let s3 = vector-counted b o.osize s2 at n n in
+                        if s3 < 0 then vector-fail b s3 at n (scalar-name n) else run b o sc 0 a c d more stack s3 tables depth (fuel - 1)
+                      EStruct n ->
+                        let s3 = vector-counted b o.osize s2 at n 1 in
+                        if s3 < 0 then vector-fail b s3 at n "struct" else run b o sc 0 a c d more stack s3 tables depth (fuel - 1)
+                      _ ->
+                        let s3 = vector-counted b o.osize s2 at 4 4 in
+                        if s3 < 0 then vector-fail b s3 at 4 "ForwardsUOffset" else
+                        let n = read-u32 b at in
+                        let kind = (case e of
+                          ETable t -> index-word t
+                          _ -> (-1)) in
+                        if n <= 0 then run b o sc 0 a c d more stack s3 tables depth (fuel - 1)
+                          else run b o sc 1 (wrapping-add-i64 at 4) n kind Nil (Resume 0 a c d more stack) s3 tables depth (fuel - 1))
+                    _ -> Err (Misuse "a field type the walk does not know")
 
 widest: List TableDef -> Nat
 widest ts = case ts of
@@ -314,14 +330,17 @@ widest ts = case ts of
     let r = widest rest in
     if r < w then w else r
 
--- | The walk's bound: one task per byte the size limit allows, twice over,
+-- | The walk's bound: one step per byte the size limit allows, twice over,
 -- and each table's bookkeeping.
 fuel-for: Options -> Schema -> Nat
 fuel-for o sc = 2 * nat-of o.osize + nat-of o.otables * (widest sc.stables + 3) + 1
 
 -- | Verify the root table the offset at `pos` refers to.
 verify-at: Bytes -> Options -> Schema -> I64 -> Result FbError Unit
-verify-at b o sc pos = run b o sc [Value pos (FTable sc.sroot)] (mk-state 0 0 0) (fuel-for o sc)
+verify-at b o sc pos =
+  let s1 = counted (bytes-len-i64 b) o.osize 0 pos 4 4 in
+  if s1 < 0 then fail s1 pos 4 "u32"
+    else run b o sc 2 (wrapping-add-i64 pos (read-u32 b pos)) 0 (index-word sc.sroot) Nil Top s1 0 0 (fuel-for o sc)
 
 -- | Verify a buffer against `sc` with the default limits.
 verify: Bytes -> Schema -> Result FbError Unit
