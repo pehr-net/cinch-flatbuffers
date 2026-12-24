@@ -130,11 +130,15 @@ unsigned, so an object refers to itself or forward, never back; what a hostile b
 is refer to one table many times. The walk counts its steps and stops with
 `ApparentSizeTooLarge`, `TooManyTables` or `DepthLimitReached`.
 
+Three effects keys are claimed over `read`, `verify`, `view`, `build` and `error`:
+`effects/pure-core`, `capability-only` and `foreign-listed`. No export has an effect in its
+type, none does input or output, and none reaches a C symbol outside the standard library. A
+store into a `Bytes` shows in no type, so these claims say nothing of one.
+
 The other keys of the parser and effects templates (`portbench/proof-sets.json` in
 cinch-ports) are not stated yet, and the tally counts them as unchecked: `parser/bounds`,
 `no-fault`, `validator-matches-spec`, `round-trip`, `non-malleable`,
-`single-fetch` and `bounded-resources`, and `effects/pure-core`, `capability-only`,
-`foreign-listed` and `bounded-writes`.
+`single-fetch` and `bounded-resources`, and `effects/bounded-writes`.
 
 ## Speed
 
