@@ -415,7 +415,7 @@ fn main() -> ExitCode {
         refused.remove(&0);
         let kinds: Vec<String> = refused.iter().map(|(k, m)| format!("    \"{}\": {m}", KINDS[usize::from(*k)])).collect();
         let kinds = if kinds.is_empty() { String::from("{}") } else { format!("{{\n{}\n   }}", kinds.join(",\n")) };
-        lines.push(format!("  \"{section}\": {{\n   \"cases\": {n},\n   \"failed\": {bad},\n   \"accepted\": {accepted},\n   \"refused\": {kinds}\n  }}"));
+        lines.push(format!("  \"{section}\": {{\n   \"passed\": {},\n   \"total\": {n},\n   \"accepted\": {accepted},\n   \"refused\": {kinds}\n  }}", n - bad));
         (total, failed) = (total + n, failed + bad);
     }
     drop(t);

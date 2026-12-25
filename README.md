@@ -475,3 +475,46 @@ run.py callgrind                 # where bench-verify's instructions go; `-- ver
 | `bench/` | The reader workload (`monster-pass`), the `Nat`-position reader, `compare.py`, and `medians.py` (the reader benches' medians) |
 | `port.json`, `steps/` | What ships to the machine set aside for Cinch, and the steps run there |
 | `scratch/` | A run's leavings, ignored by git |
+
+## Feature coverage
+
+<!-- coverage:begin -->
+Counted by function, against the Rust crate flatbuffers 26.12.11, by what it exports, and the Python package flatbuffers 26.12.11 where it has more, its FlexBuffers grouped by class: 164 public functions, of which 113 are planned here.
+
+| | of all functions | of the planned ones |
+|---|---|---|
+| Code | 35% (58 of 164) | 51% (58 of 113) |
+| Tests | 21% (36 of 164) | 31% (36 of 113) |
+| Proved in bounds | 0% (0 of 164) | 0% (0 of 113) |
+| Proved never to trap | 0% (0 of 164) | 0% (0 of 113) |
+| Proved to end | 33% (55 of 164) | 48% (55 of 113) |
+| Proved right | 0% (0 of 164) | 0% (0 of 113) |
+
+Code: we have it, for a program in Cinch; what Rust and Python can call is said elsewhere on this page. Tests: its answers were compared with the reference or an official test set. The three proofs of safety are counted apart: in bounds (every read and write by index stays inside its buffer), never to trap, and always to end. All three hold of 0% (0 of 164), which is the one figure the results page gives. Proved right: that it gives the right answer is proved. A function with no read by index, or nothing that can trap, is ticked only where a claim covers it, and a type or a constant has nothing to prove and is not. Computed from the committed list and results, never typed in.
+
+**Not written yet:** `FlatBufferBuilder::with_internal_capacity`, `FlatBufferBuilder::from_vec`, `FlatBufferBuilder::from_vec_with_internal_capacity`, `FlatBufferBuilder::collapse`, `FlatBufferBuilder::create_vector_from_iter`, `FlatBufferBuilder::mut_finished_buffer`, `FlatBufferBuilder: Clone and equality`, `Follow: &[u8]`, `Follow: SkipRootOffset`, `Follow: FileIdentifier`, `Follow: SkipFileIdentifier`, `FLATBUFFERS_MAX_BUFFER_SIZE`, `FILE_IDENTIFIER_LENGTH`, `VTABLE_METADATA_FIELDS`, `Table::vtable, and the fields and sizes it gives`, `Table: equality`, `Vector::is_empty`, `Vector::bytes`, `Vector::lookup_by_key`, `Vector::lookup_index_by_key`, `Vector::iter and into_iter`, `Vector: Serialize`, `VectorIter::from_vector`, `VectorIter::from_slice`, `VectorIter: next and nth`, `VectorIter: next_back and nth_back`, `VectorIter: len and size_hint`, `Array: new and len`, `Array::get`, `Array::iter and into_iter`, `Array: into a Rust array`, `Array: Serialize`, `emplace_scalar_array`, `InvalidFlatbuffer: source`, `ErrorTrace and ErrorTraceDetail, with their text`, `Python Builder: Pad and Prep`, `Python Builder: Place, PlaceVOffsetT, PlaceSOffsetT and PlaceUOffsetT`, `Python Builder: PrependSOffsetTRelative`, `Python Builder: PrependVOffsetT`, `Python Builder: CreateString in another encoding`, `Python Table: Union`, `Python Table: GetVOffsetTSlot`, `Python util: GetSizePrefix`, `Python util: GetBufferIdentifier`, `Python util: RemoveSizePrefix`, `Python flexbuffers: GetRoot`, `Python flexbuffers: Loads`, `Python flexbuffers: Dumps`, `Python flexbuffers: Builder`, `Python flexbuffers: Ref`, `Python flexbuffers: the classes of its values`, `Python flexbuffers: Type and BitWidth`.
+
+**Partly written, and counted as not written:**
+
+- `InvalidFlatbuffer: Display`: its own words, and no trace of where in the tree the fault lies
+- `Python Builder: Head and Offset`: the offset from the end alone, and not where the bytes start
+- `Python reflection: a schema read from a .bfbs file`: what verifying needs, and no names of enums, services, attributes or defaults
+
+**Left out on purpose:**
+
+- `FlatBufferBuilder::new_with_capacity`: deprecated there, for with_capacity
+- `FlatBufferBuilder::new_in`, `FlatBufferBuilder::new_in_with_internal_capacity`, `FlatBufferBuilder::collapse_in`, `Allocator and DefaultAllocator`, `FlatBufferBuilder::try_push`, `FlatBufferBuilder::try_push_slot`, `FlatBufferBuilder::try_push_slot_always`, `FlatBufferBuilder::try_end_table`, `FlatBufferBuilder::try_start_vector`, `FlatBufferBuilder::try_end_vector`, `FlatBufferBuilder::try_create_shared_string`, `FlatBufferBuilder::try_create_string`, `FlatBufferBuilder::try_create_byte_string`, `FlatBufferBuilder::try_create_vector`, `FlatBufferBuilder::try_create_vector_from_iter`, `FlatBufferBuilder::try_finish_size_prefixed`, `FlatBufferBuilder::try_finish`, `FlatBufferBuilder::try_finish_minimal`: returns the error of an allocator the caller wrote; a Cinch program has no allocator of its own to write
+- `Push: size, alignment and push`, `PushAlignment: new, value and max_of`, `EndianScalar: to_little_endian and from_little_endian`, `Follow::follow`, `FollowStart: new and self_follow`, `SimpleToVerifyInSlice`: Rust's way for generated code to choose a function by type; the function here names its type
+- `WIPOffset: new and value`, `WIPOffset::as_union_value`, `ForwardsUOffset, ForwardsVOffset and BackwardsSOffset: value`: tells kinds of offset apart in Rust's types; an offset here is a number
+- `SIZE_U8 to SIZE_SIZEPREFIX`: the widths of Rust's types; a width here is written as its number
+- `Table: new, buf and loc`: a table here is its buffer and its position, which the caller holds
+- `Vector::new and its default`: a vector here is its buffer and its position, which the caller holds
+- `follow_cast_ref`, `Array::as_ptr`: steps around the borrow checker or hands out a raw pointer
+- `array_init`: fills an array of Rust's, before the language had a function for it
+- `Verifier: new and reset`, `Verifier::is_aligned`, `Verifier::range_in_buffer`, `Verifier::in_buffer`, `Verifier::get_u8`, `Verifier::get_uoffset`, `TableVerifier: deref, verifier and finish`, `InvalidFlatbuffer: new_inconsistent_union and new_missing_required`: a step of the verifier that generated Rust code drives; the verifier here takes the schema as data and makes these checks itself
+- `Debug text of every type`: text for Rust's own debugging
+- `Python Builder: CreateNumpyVector`, `Python Table: GetVectorAsNumpy and GetArrayAsNumpy`, `Python encode: GetVectorAsNumpy`, `Python number_types: to_numpy_type`, `Python compat: import_numpy`: an array of numpy, which only a Python program has
+- `Python Builder: assertNested, assertNotNested and assertStructIsInline`: a check the builder here makes itself, and records as an error
+- `Python number_types: valid_number and enforce_number`: checks a value Python has given no type; a Cinch value has one
+- `Python number_types: floats to and from their bits`: in Cinch's own library
+<!-- coverage:end -->
