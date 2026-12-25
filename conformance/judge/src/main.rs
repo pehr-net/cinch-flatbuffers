@@ -359,6 +359,7 @@ fn main() -> ExitCode {
     let mut seen: BTreeMap<u8, usize> = BTreeMap::new();
     for (section, cases) in &sections {
         let (mut bad, mut accepted) = (0, 0);
+        let mut refused: BTreeMap<u8, usize> = BTreeMap::new();
         for c in cases {
             let answer = match t.ask(c) {
                 Ok(a) => a,
@@ -369,6 +370,7 @@ fn main() -> ExitCode {
             };
             let (verdict, fault) = judge(c, &answer);
             *seen.entry(verdict).or_default() += 1;
+            *refused.entry(verdict).or_default() += 1;
             accepted += usize::from(verdict == 0);
             if let Some(why) = fault {
                 bad += 1;
@@ -379,7 +381,10 @@ fn main() -> ExitCode {
         println!("{section}: {} of {n} pass; Google accepts {accepted} and refuses {}", n - bad, n - accepted);
         // Damage that is always refused, or never, would test half of the verifier.
         sound &= accepted > 0 && (*section != "s3-damaged" || accepted < n) && (*section == "s3-damaged" || *section == "s4-limits" || accepted == n);
-        lines.push(format!("  \"{section}\": {{\n   \"cases\": {n},\n   \"failed\": {bad},\n   \"accepted\": {accepted}\n  }}"));
+        refused.remove(&0);
+        let kinds: Vec<String> = refused.iter().map(|(k, m)| format!("    \"{}\": {m}", KINDS[usize::from(*k)])).collect();
+        let kinds = if kinds.is_empty() { String::from("{}") } else { format!("{{\n{}\n   }}", kinds.join(",\n")) };
+        lines.push(format!("  \"{section}\": {{\n   \"cases\": {n},\n   \"failed\": {bad},\n   \"accepted\": {accepted},\n   \"refused\": {kinds}\n  }}"));
         (total, failed) = (total + n, failed + bad);
     }
     drop(t);
@@ -388,11 +393,9 @@ fn main() -> ExitCode {
         println!("{name}: {}", seen.get(&(k as u8)).copied().unwrap_or(0));
     }
     sound &= seen.len() == KINDS.len() && left.success();
-    let kinds: Vec<String> = KINDS.iter().enumerate().skip(1)
-        .map(|(k, name)| format!("  \"{name}\": {}", seen.get(&(k as u8)).copied().unwrap_or(0))).collect();
     std::fs::write(result, format!(
-        "{{\n \"suite\": \"Google's Rust runtime, both ways, on google/flatbuffers' Monster\",\n \"passed\": {},\n \"total\": {total},\n \"date\": \"{date}\",\n \"sections\": {{\n{}\n }},\n \"refused\": {{\n{}\n }}\n}}\n",
-        total - failed, lines.join(",\n"), kinds.join(",\n"))).expect("the result is written");
+        "{{\n \"suite\": \"Google's Rust runtime, both ways, on google/flatbuffers' Monster\",\n \"passed\": {},\n \"total\": {total},\n \"date\": \"{date}\",\n \"sections\": {{\n{}\n }}\n}}\n",
+        total - failed, lines.join(",\n"))).expect("the result is written");
     if !sound { println!("the cases are one-sided, or the testee did not end well (exit {left})") }
     if failed == 0 && sound { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }
