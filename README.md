@@ -13,8 +13,8 @@ and pass the Rust runtime's own tests and a conformance run judged by Google's R
 the buffer, and reading and verifying always end ("What is
 proved, and what is tested"). Tested and not proved: that the
 verifier accepts exactly what Rust's does, and that what the builder writes is right. Verifying
-can also be called from Rust and Python. Not here: generated accessors, and 64-bit offsets. Building is more than ten times slower
-than Rust's ("Speed").
+can also be called from Rust and Python. Not here: generated accessors, and 64-bit offsets. It is slower than
+Google's Rust library: in a short trial, about 5 to 7 times for reading and 11 times for building ("Speed").
 
 **An independent port, owned by Pehr Anderson, in deference to the upstream authors.** It
 is not affiliated with or endorsed by Google, the FlatBuffers project or the Cinch project.
@@ -226,18 +226,24 @@ All ten kinds of refusal occur; each limit's is met by the one buffer past it.
 
 ## Speed
 
-**Not timed yet with Cinch as it is, but for a short trial.** On Cinch `dd48b4847` without patches, at
-`--opt 2`, the read took about 30 ms, about 1.4 times faster than flatbuffers-rs, and the build about
-122 ms, about 13 times slower. Preliminary: five launches on a busy machine, too few to test whether
-the differences are chance. A full record follows. The figures under "With patches of ours" are from
-a compiler with 13 patches of ours, and are not what plain Cinch gives: there the read took 2.4 ms.
+**Slower than flatbuffers-rs in every case, by a short trial.** Cinch as it is has not had a full
+timing yet. The trial (2026-12-25) was of Cinch `dd48b4847` without patches, at `--opt 2`:
 
-**The two reads did not check the same things**, in that trial or in the patched records. On every
-pass, flatbuffers-rs verified the whole buffer and then read it. This library only checked that each
-load it made was inside the buffer, and its own verifier was not run. So the read row favours this
-library, and it does not show that this library reads faster. Without its verifier, Rust's read took
-the same time as this library's on the compiler with our patches. What flatbuffers-rs checked and this
-library did not:
+| case | cinch-flatbuffers takes, against flatbuffers-rs |
+| --- | --- |
+| verify the whole buffer, then read | about 5 times as long |
+| read without the verifier | about 7 times as long |
+| build | about 11 times as long |
+
+Preliminary: one launch of two rounds on a busy machine, too few to test whether the differences are
+chance. A full record follows. The figures under "With patches of ours" are from a compiler with 13
+patches of ours, and are not what plain Cinch gives.
+
+**The older figures compared unequal reads.** In the patched records, and in an earlier trial that
+found this library's read about 1.4 times faster, flatbuffers-rs verified the whole buffer on every
+pass and then read it. This library only checked that each load it made was inside the buffer, and
+its own verifier was not run. So those figures do not show that this library reads faster. What
+flatbuffers-rs checked and this library did not:
 
 - every offset, vtable length, and vector and string length in the message, read or not;
 - alignment, UTF-8, the zero that ends a string, required fields, and that a union has both its type
@@ -245,7 +251,7 @@ library did not:
 - the limits on depth, on the number of tables, and on the bytes looked at;
 - each vector index, against the vector's length.
 
-The next record times two reads: one where both libraries verify the whole buffer and then read, and
+The bench now times two reads: one where both libraries verify the whole buffer and then read, and
 one where neither does. [bench/checks.json](bench/checks.json) lists what each library checks in each
 case, and where in its source that was read.
 
