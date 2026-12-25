@@ -169,7 +169,7 @@ run.py fetch         # upstream's source and the judge's crates, once
 run.py conformance
 ```
 
-All 22,012 cases pass (2026-12-24, Cinch dd48b4847 with no patch of ours, `--opt 2`;
+All 22,012 cases pass (2026-12-25, Cinch dd48b4847 with no patch of ours, `--opt 2`;
 `conformance/result.json`):
 
 | Buffers | Cases | Both accept | Both refuse |
