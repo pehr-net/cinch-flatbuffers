@@ -42,7 +42,8 @@ Then read the buffer with any FlatBuffers library, and let nothing write to it m
 
 Limits: a nested FlatBuffer is checked as plain bytes, a union's variant that is not a table is
 not looked at, and a schema with 64-bit offsets is refused. The schema is read again at every
-call, and both byte strings are copied.
+call, and both byte strings are copied. Use only schemas you trust: a hostile one can
+make a check slow.
 
 What is proved of the library, and what is only tested, is in the repository's README and its
 `port.json`. This is a pre-release. Apache-2.0; derived from Google's FlatBuffers runtime for

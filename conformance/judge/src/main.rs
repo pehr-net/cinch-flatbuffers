@@ -9,7 +9,11 @@
 //! - `s2-generated`: random monsters written here, every field of the schema among them, half with
 //!   their size in front;
 //! - `s3-damaged`: buffers of the first two kinds with a few bytes changed, or cut short;
-//! - `s4-limits`: one buffer each side of the verifier's limits on depth, tables and size.
+//! - `s4-limits`: one buffer each side of the verifier's limits on depth, tables and size;
+//! - `s5-long`: the route case of 125,000 empty tables, conformance/routes/many-small-tables.mon.
+//!
+//! Before them it reads the schemas of the long route cases (`SCHEMAS`), which conformance.cinch has
+//! no use for: Google's runtime must accept each, with `Monster` as its root.
 //!
 //! A case passes when this library gives Google's verdict (accepted, or refused for the same kind
 //! of fault) and, for a buffer both accept, when the monster this library read out of it and
@@ -19,6 +23,9 @@
 
 #[allow(dead_code, unused_imports, mismatched_lifetime_syntaxes, unsafe_op_in_unsafe_fn, clippy::all)]
 mod monster_test;
+
+#[allow(dead_code, unused_imports, deprecated, mismatched_lifetime_syntaxes, clippy::all)]
+mod reflection_generated;
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -31,6 +38,7 @@ use monster_test::my_game::{example_2, InParentNamespaceT};
 
 const GENERATED: usize = 2000;
 const DAMAGED: usize = 20000;
+const SCHEMAS: [&str; 2] = ["many-small-tables.bfbs", "many-fields-one-union.bfbs"];
 const KINDS: [&str; 11] = [
     "accepted", "RangeOutOfBounds", "Unaligned", "SignedOffsetOutOfBounds", "MissingRequiredField",
     "InconsistentUnion", "Utf8Error", "MissingNullTerminator", "TooManyTables", "ApparentSizeTooLarge",
@@ -328,12 +336,32 @@ fn judge(c: &Case, answer: &[u8]) -> (u8, Option<String>) {
     (verdict, fault)
 }
 
+/// Google's verdict on the schema in `name`: how many tables and structs it holds, or what is wrong.
+fn long_schema(name: &str) -> Result<String, String> {
+    let file = format!("conformance/routes/{name}");
+    let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+    let schema = flatbuffers::root::<reflection_generated::reflection::Schema>(&bytes).map_err(|e| format!("{file}: refused: {e}"))?;
+    match schema.root_table() {
+        Some(t) if t.name() == "MyGame.Example.Monster" => Ok(format!("{file}: accepted, {} tables and structs", schema.objects().len())),
+        _ => Err(format!("{file}: its root is not Monster")),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [testee, tests, result, date] = &args[..] else {
         eprintln!("usage: judge TESTEE TESTS RESULT DATE");
         return ExitCode::from(2);
     };
+    for name in SCHEMAS {
+        match long_schema(name) {
+            Ok(said) => println!("{said}"),
+            Err(why) => {
+                println!("FAIL {why}");
+                return ExitCode::from(1);
+            }
+        }
+    }
     let gold = ["monsterdata_test.mon", "monsterdata_python_wire.mon", "monsterdata_go_wire.mon.sp", "unicode_test.mon"];
     let gold: Vec<Case> = gold.iter().map(|f| Case {
         name: f.to_string(),
@@ -352,7 +380,9 @@ fn main() -> ExitCode {
         let from = if i % 10 == 0 { r.choice(&gold) } else { r.choice(&generated) }.unwrap();
         Case { name: format!("damaged {i}, from {}", from.name), prefixed: from.prefixed, verdict_only: false, buffer: damaged(&mut r, &from.buffer) }
     }).collect();
-    let sections = [("s1-gold", gold), ("s2-generated", generated), ("s3-damaged", hurt), ("s4-limits", limits())];
+    let long = "conformance/routes/many-small-tables.mon";
+    let long = vec![Case { name: long.into(), prefixed: false, verdict_only: false, buffer: std::fs::read(long).expect(long) }];
+    let sections = [("s1-gold", gold), ("s2-generated", generated), ("s3-damaged", hurt), ("s4-limits", limits()), ("s5-long", long)];
 
     let mut child = Command::new(testee).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("the testee starts");
     let mut t = Testee { input: child.stdin.take().unwrap(), output: child.stdout.take().unwrap() };

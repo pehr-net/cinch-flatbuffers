@@ -11,6 +11,7 @@
 -- are passed over, as `verify` passes over them. Fields are verified in the file's order,
 -- by name, so of two faults in one table the other runtimes may report the other one.
 
+import data/array as array
 import data/bool (not)
 import data/core (Cons, Err, List, Nil, None, Ok, Option, Result, Some)
 import data/list (reverse)
@@ -65,8 +66,10 @@ reflection = Schema {
 
 -- Reading it ----------------------------------------------------------------------
 
--- | The vectors of the schema's objects and of its enums, by position.
-data Parts = { pobjects: I64, penums: I64 }
+-- | The vector of the schema's objects, by position, and the variants of each of its enums. Every
+-- field of one union shares that union's list, so what is built grows with the file and not with
+-- the fields times the variants.
+data Parts = { pobjects: I64, punions: Array (List (I64, Nat)) }
 
 -- | What a field's type becomes: nothing to verify, a type to verify, or one this library
 -- cannot.
@@ -97,9 +100,9 @@ type-index b ty = get-signed b ty (field-slot 2) 4 (-1)
 is-struct: Bytes -> I64 -> Bool
 is-struct b obj = get-bool b obj (field-slot 2) False
 
--- | The table or struct at index `i` of the objects.
-object-type: Bytes -> Parts -> I64 -> Option Elem
-object-type b ps i = case element b ps.pobjects i of
+-- | The table or struct at index `i` of the objects, whose vector is at `objects`.
+object-type: Bytes -> I64 -> I64 -> Option Elem
+object-type b objects i = case element b objects i of
   None -> None
   Some obj ->
     if is-struct b obj then
@@ -110,27 +113,32 @@ object-type b ps i = case element b ps.pobjects i of
 -- | The variants of the union whose values are at `v`, from the `k`th last on: each one that
 -- is a table, by its discriminant.
 #[decreases(k)]
-variants: Bytes -> Parts -> I64 -> I64 -> (k: Nat) -> List (I64, Nat) -> List (I64, Nat)
-variants b ps v i k acc = if k == 0 then reverse acc else
+variants: Bytes -> I64 -> I64 -> I64 -> (k: Nat) -> List (I64, Nat) -> List (I64, Nat)
+variants b objects v i k acc = if k == 0 then reverse acc else
   let val = vector-at b v i in
   let ty = ref-pos b val (field-slot 3) in
-  variants b ps v (wrapping-add-i64 i 1) (k - 1) (with-variant b ps val ty acc)
+  variants b objects v (wrapping-add-i64 i 1) (k - 1) (with-variant b objects val ty acc)
 
 -- | `acc` with the variant at `val`, of the type at `ty`, when that is a table.
-with-variant: Bytes -> Parts -> I64 -> I64 -> List (I64, Nat) -> List (I64, Nat)
-with-variant b ps val ty acc =
+with-variant: Bytes -> I64 -> I64 -> I64 -> List (I64, Nat) -> List (I64, Nat)
+with-variant b objects val ty acc =
   if eq-i64 ty 0 || not (eq-i64 (base-type b ty) 15) then acc
-    else (case object-type b ps (type-index b ty) of
+    else (case object-type b objects (type-index b ty) of
       Some (ETable t) -> Cons (get-signed b val (field-slot 1) 8 0, t) acc
       _ -> acc)
 
+-- | The variants of each enum in the vector at `enums`, from the `k`th last on. An enum that is no
+-- union has none.
+#[decreases(k)]
+unions-from: Bytes -> I64 -> I64 -> I64 -> (k: Nat) -> List (List (I64, Nat)) -> Array (List (I64, Nat))
+unions-from b objects enums i k acc = if k == 0 then array/from-list (reverse acc) else
+  let v = ref-pos b (vector-at b enums i) (field-slot 1) in
+  let alts = variants b objects v 0 (nat-of (vector-len b v)) Nil in
+  unions-from b objects enums (wrapping-add-i64 i 1) (k - 1) (Cons alts acc)
+
 -- | The variants of the union that is enum `i`.
-union-of: Bytes -> Parts -> I64 -> Option (List (I64, Nat))
-union-of b ps i = case element b ps.penums i of
-  None -> None
-  Some en ->
-    let v = ref-pos b en (field-slot 1) in
-    Some (variants b ps v 0 (nat-of (vector-len b v)) Nil)
+union-of: Parts -> I64 -> Option (List (I64, Nat))
+union-of ps i = if 0 <= i then array/get ps.punions (nat-of i) else None
 
 vector-type: Bytes -> Parts -> I64 -> I64 -> Reading
 vector-type b ps el i =
@@ -138,10 +146,10 @@ vector-type b ps el i =
   if eq-i64 el 1 then Skip
     else if 0 < w then Take (FVector (EScalar w))
     else if eq-i64 el 13 then Take (FVector EString)
-    else if eq-i64 el 15 then (case object-type b ps i of
+    else if eq-i64 el 15 then (case object-type b ps.pobjects i of
       Some e -> Take (FVector e)
       None -> Unsupported)
-    else if eq-i64 el 16 then (case union-of b ps i of
+    else if eq-i64 el 16 then (case union-of ps i of
       Some alts -> Take (FUnionVector alts)
       None -> Unsupported)
     else Unsupported
@@ -157,11 +165,11 @@ reading b ps ty =
     else if 0 < w then Take (FScalar w)
     else if eq-i64 t 13 then Take FString
     else if eq-i64 t 14 then vector-type b ps (get-scalar b ty (field-slot 1) 1 0) i
-    else if eq-i64 t 15 then (case object-type b ps i of
+    else if eq-i64 t 15 then (case object-type b ps.pobjects i of
       Some (EStruct n) -> Take (FStruct n)
       Some (ETable k) -> Take (FTable k)
       _ -> Unsupported)
-    else if eq-i64 t 16 then (case union-of b ps i of
+    else if eq-i64 t 16 then (case union-of ps i of
       Some alts -> Take (FUnion alts)
       None -> Unsupported)
     else Unsupported
@@ -171,18 +179,26 @@ name-of b t = case get-string b t (field-slot 0) of
   Some s -> s
   None -> ""
 
--- | The fields at `v`, from the `k`th last on; `None` when one is of no supported type.
+-- | The fields at `v`, from the `k`th last on; `None` when one is of no supported type. What
+-- becomes of a field is `with-field`'s, so that one last call serves all and the loop keeps no
+-- stack for each field.
 #[decreases(k)]
 fields-from: Bytes -> Parts -> I64 -> I64 -> (k: Nat) -> List Field -> Option (List Field)
 fields-from b ps v i k acc = if k == 0 then Some (reverse acc) else
-  let f = vector-at b v i in
-  let next = wrapping-add-i64 i 1 in
-  if get-bool b f (field-slot 6) False then fields-from b ps v next (k - 1) acc
+  case with-field b ps (vector-at b v i) acc of
+    None -> None
+    Some more -> fields-from b ps v (wrapping-add-i64 i 1) (k - 1) more
+
+-- | `acc` with the field at `f`, unless it is one nothing verifies; `None` when its type is not
+-- supported.
+with-field: Bytes -> Parts -> I64 -> List Field -> Option (List Field)
+with-field b ps f acc =
+  if get-bool b f (field-slot 6) False then Some acc
     else if get-bool b f (field-slot 13) False then None
     else case reading b ps (ref-pos b f (field-slot 1)) of
-      Skip -> fields-from b ps v next (k - 1) acc
+      Skip -> Some acc
       Unsupported -> None
-      Take t -> fields-from b ps v next (k - 1) (Cons (field-of b f t) acc)
+      Take t -> Some (Cons (field-of b f t) acc)
 
 -- | The field at `f`, of type `t`.
 field-of: Bytes -> I64 -> FieldType -> Field
@@ -190,17 +206,29 @@ field-of b f t = Field {
   fname = name-of b f, fid = get-scalar b f (field-slot 2) 2 0, ftype = t,
   frequired = get-bool b f (field-slot 7) False }
 
--- | The objects from the `k`th last on. A struct keeps its place, so that an index means the
--- same object here as in the file, and has no fields: nothing refers to it as a table.
+-- | The fields of the object at `obj`, none for a struct.
+fields-of: Bytes -> Parts -> I64 -> Option (List Field)
+fields-of b ps obj =
+  if is-struct b obj then Some Nil else
+    let v = ref-pos b obj (field-slot 1) in
+    fields-from b ps v 0 (nat-of (vector-len b v)) Nil
+
+-- | The objects from the `k`th last on. `with-table` works out what each adds, so that the loop
+-- keeps no stack for each object.
 #[decreases(k)]
 tables-from: Bytes -> Parts -> I64 -> (k: Nat) -> List TableDef -> Option (List TableDef)
 tables-from b ps i k acc = if k == 0 then Some (reverse acc) else
-  let obj = vector-at b ps.pobjects i in
-  let v = ref-pos b obj (field-slot 1) in
-  let fields = if is-struct b obj then Some Nil else fields-from b ps v 0 (nat-of (vector-len b v)) Nil in
-  case fields of
+  case with-table b ps (vector-at b ps.pobjects i) acc of
     None -> None
-    Some fs -> tables-from b ps (wrapping-add-i64 i 1) (k - 1) (Cons (TableDef { tname = name-of b obj, tfields = fs }) acc)
+    Some more -> tables-from b ps (wrapping-add-i64 i 1) (k - 1) more
+
+-- | `acc` with the object at `obj`; `None` when it has a field of no supported type. A struct keeps
+-- its place, so that an index means the same object here as in the file, and has no fields: nothing
+-- refers to it as a table.
+with-table: Bytes -> Parts -> I64 -> List TableDef -> Option (List TableDef)
+with-table b ps obj acc = case fields-of b ps obj of
+  None -> None
+  Some fs -> Some (Cons (TableDef { tname = name-of b obj, tfields = fs }) acc)
 
 -- | The index of the object at `want`, from the `k`th last on. The file names its root table
 -- by referring to the same object.
@@ -218,7 +246,10 @@ load-schema b =
       Err e -> Err e
       Ok _ ->
         let root = root-pos b in
-        let ps = Parts { pobjects = ref-pos b root (field-slot 0), penums = ref-pos b root (field-slot 1) } in
+        let objects = ref-pos b root (field-slot 0) in
+        let enums = ref-pos b root (field-slot 1) in
+        let ps = Parts {
+          pobjects = objects, punions = unions-from b objects enums 0 (nat-of (vector-len b enums)) Nil } in
         let count = nat-of (vector-len b ps.pobjects) in
         case index-of b ps.pobjects (ref-pos b root (field-slot 4)) 0 count of
           None -> Err (Misuse "the binary schema names no root table")

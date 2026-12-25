@@ -143,13 +143,17 @@ get-ref b table slot =
 
 -- Strings and vectors ---------------------------------------------------------
 
--- | The string whose length is at `p`, when its bytes are valid UTF-8.
+-- | The string whose length is at `p`, when its bytes are inside `b` and valid UTF-8. The length is
+-- checked before anything is allocated: in a buffer nobody verified it can be any number to 4 GiB.
 string-at: Bytes -> I64 -> Option String
 string-at b p =
   let n = read-u32 b p in
-  let out = bytes/new (nat-of n) in
-  let _ = copy-bytes out 0 b (wrapping-add-i64 p 4) n in
-  string/from-bytes out
+  let start = wrapping-add-i64 p 4 in
+  if bytes/len-i64 b < wrapping-add-i64 start n then None
+    else
+      let out = bytes/new (nat-of n) in
+      let _ = copy-bytes out 0 b start n in
+      string/from-bytes out
 
 get-string: Bytes -> I64 -> I64 -> Option String
 get-string b table slot = case get-ref b table slot of

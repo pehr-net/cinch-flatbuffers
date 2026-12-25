@@ -21,7 +21,7 @@ import flatbuffers/read (
   read-i16, read-i8, read-u8, ref-pos, root-pos, size-prefixed-root-pos, string-at, vector-at,
   vector-elem, vector-len
 )
-import tests/check (Outcome, expect-i64, expect-true, outcome)
+import tests/check (Outcome, bytes-of, expect-i64, expect-true, outcome)
 
 export read-tests, example-monster, monster-checks
 export pos-slot, mana-slot, hp-slot, name-slot, inventory-slot, test-type-slot, test-slot, test4-slot, testarrayofstring-slot
@@ -59,7 +59,17 @@ read-tests cpp python = [
   outcome "gold_cpp_example_data_is_accessible_and_correct" (monster-checks cpp True False),
   outcome "gold_python_wire_data_is_accessible_and_correct" (monster-checks python True False),
   outcome "library_code_creates_example_data_that_is_accessible" (built-checks False),
-  outcome "library_code_creates_size_prefixed_example_data_that_is_accessible" (built-checks True) ]
+  outcome "library_code_creates_size_prefixed_example_data_that_is_accessible" (built-checks True),
+  string-past-the-end () ]
+
+-- | A string whose length word says more than the buffer holds; our own test.
+string-past-the-end: Unit -> Outcome
+string-past-the-end _ =
+  let b = bytes-of [240, 255, 255, 255, 97, 0] in
+  outcome "a_string_longer_than_its_buffer_is_none" [
+    expect-true "none" (case string-at b 0 of
+      None -> True
+      Some _ -> False) ]
 
 built-checks: Bool -> List (Option String)
 built-checks prefixed = case finished-data (example-monster prefixed) of

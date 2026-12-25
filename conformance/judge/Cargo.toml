@@ -1,7 +1,7 @@
 # The judge of `run.py conformance` (README, "Conformance"): Google's Rust runtime, with the code
-# flatc generated for monster_test.fbs. That code is Google's own, tests/monster_test at the
-# commit upstream.json pins; steps/conformance.sh copies it into src/monster_test, which git
-# ignores. Built and run on the VM only.
+# flatc generated for monster_test.fbs and reflection.fbs. That code is Google's own,
+# tests/monster_test and rust/reflection at the commit upstream.json pins; steps/conformance.sh
+# copies it into src/, where git ignores it. Built and run on the VM only.
 [package]
 name = "cinch-flatbuffers-judge"
 version = "0.1.0"
