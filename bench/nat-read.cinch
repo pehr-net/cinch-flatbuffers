@@ -18,17 +18,14 @@ u8z: Bytes -> Nat -> I64
 u8z b p = if p < bytes/len b then u8-to-i64 (load-u8 b p)
   else 0
 
-#[recursion("none")]
 #[no-alloc]
 load-u8: (p < bytes/len b) => (b: Bytes) -> (p: Nat) -> U8
 load-u8 b p = bytes/get-u8 b p
 
-#[recursion("none")]
 #[no-alloc]
 load-u16: (p + 2 <= bytes/len b) => (b: Bytes) -> (p: Nat) -> U16
 load-u16 b p = join16 (bytes/get-u8 b p) (bytes/get-u8 b (p + 1))
 
-#[recursion("none")]
 #[no-alloc]
 load-u32: (p + 4 <= bytes/len b) => (b: Bytes) -> (p: Nat) -> U32
 load-u32 b p = bytes/load-le32 b p
