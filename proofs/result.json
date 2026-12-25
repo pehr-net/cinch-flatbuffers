@@ -1,6 +1,6 @@
 {
- "date": "2026-12-25T08:43:05-0600",
- "port_commit": "7b8695e2c",
+ "date": "2026-12-25T10:56:09-0600",
+ "port_commit": "2610ca7a6",
  "machine": "cincha",
  "opt": 2,
  "compiler": {
@@ -34,7 +34,7 @@
    "files": {
     "flatbuffers/build.cinch": "11dcbd882696c6b371fb3b971bc5f11f09e70ba1",
     "flatbuffers/error.cinch": "013056e5d910c6f1101e19808cf105eff5d12dbe",
-    "flatbuffers/read.cinch": "7b24fc79be928603c8a07dd978d4aea1283805e8",
+    "flatbuffers/read.cinch": "2edc433f520217a166866ca03784cfb743694f2f",
     "flatbuffers/verify.cinch": "3c5fa0e737e9e6b99f7be35c7450d93d89599bdb",
     "flatbuffers/view.cinch": "6027cb18b9623cc49d89b3d10562573e0b5469ca",
     "main.cinch": "66074c4271037c423bc7175488b1246d6c0d4465",
@@ -45,7 +45,7 @@
     "tests/check.cinch": "c4697d37c67b430e2315d0cf7c80154f7295f655",
     "tests/dedup.cinch": "46f272b1e5c8bf8fe5ed99f680e6b41a34d7b738",
     "tests/layout.cinch": "87026f73cd99c895561543f5661b007fa343e73a",
-    "tests/read.cinch": "7c2434282b46da32831e70ca9a02d9f1f268f3dc",
+    "tests/read.cinch": "c07aa7da4037ae2b853b0c4230eed2e66b807e87",
     "tests/verify.cinch": "b19e8b4e0470dd423ade1ca2982b3dcc077ac350",
     "tests/view.cinch": "3ab5c383d2149d2ca5d6fbd2816f5ea5557477d7"
    },
@@ -71,7 +71,7 @@
    "files": {
     "flatbuffers/build.cinch": "11dcbd882696c6b371fb3b971bc5f11f09e70ba1",
     "flatbuffers/error.cinch": "013056e5d910c6f1101e19808cf105eff5d12dbe",
-    "flatbuffers/read.cinch": "7b24fc79be928603c8a07dd978d4aea1283805e8",
+    "flatbuffers/read.cinch": "2edc433f520217a166866ca03784cfb743694f2f",
     "flatbuffers/verify.cinch": "3c5fa0e737e9e6b99f7be35c7450d93d89599bdb",
     "flatbuffers/view.cinch": "6027cb18b9623cc49d89b3d10562573e0b5469ca",
     "main.cinch": "66074c4271037c423bc7175488b1246d6c0d4465",
@@ -82,7 +82,7 @@
     "tests/check.cinch": "c4697d37c67b430e2315d0cf7c80154f7295f655",
     "tests/dedup.cinch": "46f272b1e5c8bf8fe5ed99f680e6b41a34d7b738",
     "tests/layout.cinch": "87026f73cd99c895561543f5661b007fa343e73a",
-    "tests/read.cinch": "7c2434282b46da32831e70ca9a02d9f1f268f3dc",
+    "tests/read.cinch": "c07aa7da4037ae2b853b0c4230eed2e66b807e87",
     "tests/verify.cinch": "b19e8b4e0470dd423ade1ca2982b3dcc077ac350",
     "tests/view.cinch": "3ab5c383d2149d2ca5d6fbd2816f5ea5557477d7"
    },
@@ -108,7 +108,7 @@
    "files": {
     "flatbuffers/build.cinch": "11dcbd882696c6b371fb3b971bc5f11f09e70ba1",
     "flatbuffers/error.cinch": "013056e5d910c6f1101e19808cf105eff5d12dbe",
-    "flatbuffers/read.cinch": "7b24fc79be928603c8a07dd978d4aea1283805e8",
+    "flatbuffers/read.cinch": "2edc433f520217a166866ca03784cfb743694f2f",
     "flatbuffers/verify.cinch": "3c5fa0e737e9e6b99f7be35c7450d93d89599bdb",
     "flatbuffers/view.cinch": "6027cb18b9623cc49d89b3d10562573e0b5469ca",
     "main.cinch": "66074c4271037c423bc7175488b1246d6c0d4465",
@@ -119,7 +119,7 @@
     "tests/check.cinch": "c4697d37c67b430e2315d0cf7c80154f7295f655",
     "tests/dedup.cinch": "46f272b1e5c8bf8fe5ed99f680e6b41a34d7b738",
     "tests/layout.cinch": "87026f73cd99c895561543f5661b007fa343e73a",
-    "tests/read.cinch": "7c2434282b46da32831e70ca9a02d9f1f268f3dc",
+    "tests/read.cinch": "c07aa7da4037ae2b853b0c4230eed2e66b807e87",
     "tests/verify.cinch": "b19e8b4e0470dd423ade1ca2982b3dcc077ac350",
     "tests/view.cinch": "3ab5c383d2149d2ca5d6fbd2816f5ea5557477d7"
    },
@@ -152,7 +152,7 @@
    "obligations": null,
    "files": {
     "flatbuffers/build.cinch": "11dcbd882696c6b371fb3b971bc5f11f09e70ba1",
-    "flatbuffers/read.cinch": "7b24fc79be928603c8a07dd978d4aea1283805e8",
+    "flatbuffers/read.cinch": "2edc433f520217a166866ca03784cfb743694f2f",
     "flatbuffers/verify.cinch": "3c5fa0e737e9e6b99f7be35c7450d93d89599bdb",
     "flatbuffers/view.cinch": "6027cb18b9623cc49d89b3d10562573e0b5469ca",
     "proofs/check/terminates.cinch": "833f49dea6edfbfff5f7f7da7dd2bf1f0599a83f",

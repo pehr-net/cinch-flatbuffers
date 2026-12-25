@@ -1,8 +1,9 @@
 {
  "suite": "Google's Rust runtime, both ways, on google/flatbuffers' Monster",
- "passed": 22012,
- "total": 22012,
+ "passed": 22013,
+ "total": 22013,
  "date": "2026-12-25",
+ "port_commit": "2610ca7a6",
  "sections": {
   "s1-gold": {
    "cases": 4,
@@ -39,6 +40,12 @@
     "ApparentSizeTooLarge": 1,
     "DepthLimitReached": 1
    }
+  },
+  "s5-long": {
+   "cases": 1,
+   "failed": 0,
+   "accepted": 1,
+   "refused": {}
   }
  }
 }
