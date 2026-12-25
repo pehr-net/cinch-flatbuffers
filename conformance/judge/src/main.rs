@@ -12,8 +12,8 @@
 //! - `s4-limits`: one buffer each side of the verifier's limits on depth, tables and size;
 //! - `s5-long`: the route case of 125,000 empty tables, conformance/routes/many-small-tables.mon.
 //!
-//! Before them it reads the long route case's schema, conformance/routes/many-small-tables.bfbs, which
-//! conformance.cinch has no use for: Google's runtime must accept it, with `Monster` as its root.
+//! Before them it reads the schemas of the long route cases (`SCHEMAS`), which conformance.cinch has
+//! no use for: Google's runtime must accept each, with `Monster` as its root.
 //!
 //! A case passes when this library gives Google's verdict (accepted, or refused for the same kind
 //! of fault) and, for a buffer both accept, when the monster this library read out of it and
@@ -38,6 +38,7 @@ use monster_test::my_game::{example_2, InParentNamespaceT};
 
 const GENERATED: usize = 2000;
 const DAMAGED: usize = 20000;
+const SCHEMAS: [&str; 2] = ["many-small-tables.bfbs", "many-fields-one-union.bfbs"];
 const KINDS: [&str; 11] = [
     "accepted", "RangeOutOfBounds", "Unaligned", "SignedOffsetOutOfBounds", "MissingRequiredField",
     "InconsistentUnion", "Utf8Error", "MissingNullTerminator", "TooManyTables", "ApparentSizeTooLarge",
@@ -335,10 +336,10 @@ fn judge(c: &Case, answer: &[u8]) -> (u8, Option<String>) {
     (verdict, fault)
 }
 
-/// Google's verdict on the long schema: how many tables and structs it holds, or what is wrong.
-fn long_schema() -> Result<String, String> {
-    let file = "conformance/routes/many-small-tables.bfbs";
-    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+/// Google's verdict on the schema in `name`: how many tables and structs it holds, or what is wrong.
+fn long_schema(name: &str) -> Result<String, String> {
+    let file = format!("conformance/routes/{name}");
+    let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
     let schema = flatbuffers::root::<reflection_generated::reflection::Schema>(&bytes).map_err(|e| format!("{file}: refused: {e}"))?;
     match schema.root_table() {
         Some(t) if t.name() == "MyGame.Example.Monster" => Ok(format!("{file}: accepted, {} tables and structs", schema.objects().len())),
@@ -352,11 +353,13 @@ fn main() -> ExitCode {
         eprintln!("usage: judge TESTEE TESTS RESULT DATE");
         return ExitCode::from(2);
     };
-    match long_schema() {
-        Ok(said) => println!("{said}"),
-        Err(why) => {
-            println!("FAIL {why}");
-            return ExitCode::from(1);
+    for name in SCHEMAS {
+        match long_schema(name) {
+            Ok(said) => println!("{said}"),
+            Err(why) => {
+                println!("FAIL {why}");
+                return ExitCode::from(1);
+            }
         }
     }
     let gold = ["monsterdata_test.mon", "monsterdata_python_wire.mon", "monsterdata_go_wire.mon.sp", "unicode_test.mon"];

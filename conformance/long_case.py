@@ -1,4 +1,4 @@
-"""Writes the two long route cases into conformance/routes/.
+"""Writes the long route cases into conformance/routes/.
 
     python3 conformance/long_case.py
 
@@ -11,6 +11,9 @@ adds 135,000 tables without fields, a table of 135,000 fields and a union of 135
 of the three refers to one item over and over, 4 bytes a time, as the format allows; so a monster is a
 monster of this schema too, the first case included.
 
+many-fields-one-union.bfbs adds a table of 125,000 fields that all name one union of 125,000 variants:
+a reader that lists a union's variants for every field asks for 15,625,000,000 entries.
+
 A verifier or reader that keeps stack for every item fails on them. Google's Rust runtime gives the
 answers (conformance/judge). Written by hand from the format, so that neither library made the files
 it is tried on.
@@ -19,7 +22,7 @@ import pathlib
 import struct
 
 ROUTES = pathlib.Path(__file__).parent / 'routes'
-TABLES, REPEATS = 125_000, 135_000
+TABLES, REPEATS, FIELDS = 125_000, 135_000, 125_000
 NAME, SORTED = 3, 50    # field ids in monster_test.fbs: the required name, the vector of Stat
 # reflection.fbs: BaseType's values, and Monster's place among monster_test.bfbs's objects.
 UTYPE, INT, OBJ, UNION, MONSTER = 1, 7, 15, 16, 1
@@ -92,14 +95,15 @@ def targets(b, field):
     return [p + u('I', p) for p in range(at + 4, at + 4 + 4 * u('I', at), 4)]
 
 
-def schema(old, n):
+def schema(old, tables, field, n):
+    """`old` with `tables` more tables, one of `n` fields, all `field`, and a union of `n` variants."""
     objects, enums = targets(old, 0), targets(old, 1)
     pieces = {   # reflection.fbs's field ids; every offset leads forward
         'schema': Table({0: 'objects', 1: 'enums', 4: 'monster'}),
-        'objects': Vector([*objects, *['small'] * n, 'wide', 'chooser']),
+        'objects': Vector([*objects, *['small'] * tables, 'wide', 'chooser']),
         'enums': Vector([*enums, 'choices']),
         'wide': Table({0: 'wide-name', 1: 'many-fields'}),
-        'many-fields': Vector(['field'] * n),
+        'many-fields': Vector([field] * n),
         'chooser': Table({0: 'chooser-name', 1: 'one-field'}),
         'one-field': Vector(['choice']),
         'choice': Table({0: 'item-name', 1: 'choice-type'}),
@@ -128,7 +132,9 @@ def schema(old, n):
 
 
 if __name__ == '__main__':
+    monster = (ROUTES / 'monster_test.bfbs').read_bytes()
     for name, made in {'many-small-tables.mon': buffer(TABLES),
-                       'many-small-tables.bfbs': schema((ROUTES / 'monster_test.bfbs').read_bytes(), REPEATS)}.items():
+                       'many-small-tables.bfbs': schema(monster, REPEATS, 'field', REPEATS),
+                       'many-fields-one-union.bfbs': schema(monster, 0, 'choice', FIELDS)}.items():
         (ROUTES / name).write_bytes(made)
         print(name, len(made), 'bytes')
