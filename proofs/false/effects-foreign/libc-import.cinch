@@ -1,0 +1,7 @@
+-- | A false foreign list: a root-pos that calls the C library through a foreign import.
+-- The effects keys are read from libc-import/read.cinch.
+import data/bytes as bytes
+import proofs/false/effects-foreign/libc-import/read as changed
+
+main: [IO] Int
+main = if changed/root-pos (bytes/new 8) == 0 then 0 else 1

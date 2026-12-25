@@ -1,0 +1,14 @@
+-- | flatbuffers/read's root-pos, answering 0 where /etc/hostname opens: input with no
+-- capability in its type.
+import data/core (Err, Ok)
+import data/path as path
+import effect/file as file
+import flatbuffers/read as real
+
+export root-pos
+
+root-pos: Bytes -> [IO] I64
+root-pos b = case file/open (path/from-string "/etc/hostname") of
+  Err _ -> real/root-pos b
+  Ok f -> case file/close f of
+    _ -> 0

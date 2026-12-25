@@ -34,9 +34,11 @@ which this repository does not take. A table is read and verified through a sche
 | Reader: scalars, tables by vtable slot, strings, vectors, root, identifier | Written | The Rust suite's monster check on the C++ and Python gold buffers and on our builder's monster, plain and size-prefixed (`tests/read.cinch`) |
 | Verifier, schema as data: Rust's checks, limits, defaults and error variants | Written | The Rust suite's four verifier tests (every one-byte mutation of the example, too many tables, apparent size, depth) at the same thresholds, the gold buffers, and one test per error kind the Rust tests do not reach (`tests/verify.cinch`) |
 | Round-trip fuzzing with a seeded generator | Next | The Rust suite's `roundtrip_*` groups |
-| Vectors of unions, nested flatbuffers, fixed-size arrays in the verifier | Not yet | |
+| Vectors of unions in the verifier, for the variants that are tables | Written | The C++ runtime's rules, which Rust does not support: its `union_vector.fbs` tables, unequal and missing vectors, an element outside the buffer (`tests/verify.cinch`) |
+| Fixed-size arrays | Covered by `FStruct` | `flatc` allows one only inside a struct, whose bytes are checked as one |
+| Nested flatbuffers in the verifier | As bytes only, as in Rust | Verify the bytes by themselves before reading them as a buffer |
 
-51 tests, all passing on the VM at `--opt-level` 0 and 2.
+56 tests, all passing at `--opt-level` 0 and 2 on Cinch dd48b4847.
 
 A schema is a value: each table lists its fields (name, id, type, required), a type is a
 scalar or struct of so many bytes, a string, a table by index, a vector of one of those, or
@@ -44,10 +46,9 @@ a union with its table alternatives. `tests/verify.cinch` writes Monster's schem
 
 ## What is proved, and what is tested
 
-The 51 tests check behaviour on the inputs they run. On top of them, the checker proves 16
+The 56 tests check behaviour on the inputs they run. On top of them, the checker proves 16
 laws about the builder's and the reader's arithmetic for every 64-bit input their
-hypotheses allow (`proof` blocks at the end of `flatbuffers/build.cinch` and
-`flatbuffers/read.cinch`, checked by `bv_decide` on every build). A proof runs nothing, so
+hypotheses allow (`proof` blocks at the end of `flatbuffers/build.cinch`, checked by `bv_decide` on every build). A proof runs nothing, so
 it costs no speed. The functions the laws name are the ones the code calls, not copies.
 
 | Law | What it guarantees |
@@ -74,6 +75,73 @@ builds take 1.68 s pinned and 1.45 s with those patches, before and after alike.
 said `2 * id`, and calls eight small helpers (`pad-for`, `byte0`, `byte1`, `join2`, `abs-of`,
 `offset-to`, and in the reader `target-of`, `vtable-at`) where it wrote their arithmetic
 inline.
+
+### Reading a verified buffer through proved loads
+
+`flatbuffers/view` reads a buffer with every load proved in bounds. It checks each object
+once, on entry: a table's soffset and vtable, a string's length and bytes, a vector's
+extent. The check returns a handle, a value of an indexed type (`Tab n`, for a buffer of
+`n` bytes) whose fields carry the object's extent as a proof, so each load inside the
+object discharges its precondition from the handle and needs no guard of its own. The spec
+the handles state, apart from any guard: `w` bytes at position `p` lie inside a buffer of
+`n` bytes when `p + w <= n`, in `Nat`, so no step can wrap. `verify-walk` runs `verify`
+and then reads every field the schema names.
+
+What is proved, and what is only tested, is port.json's claim for the proof-set key
+`parser/verify-implies-safe-read`, marked partial:
+
+- **Proved:** every load `flatbuffers/view` makes is in bounds. Stage 3 discharges each load
+  as it builds `proofs/check/verify-implies-safe-read.cinch`.
+  It holds on a buffer nobody verified, and on one written to after it was verified: each
+  object's check reads the buffer as it stands, and a buffer's length never changes.
+- **Not stated:** that a caller verified the buffer first. A call to a function of ours gives
+  no fact when tested in an `if` (Cinch's reference 06), and a precondition naming one is
+  refused with `unknown name` errors on dd48b4847 (`proofs/probes/accept-nat-if.cinch`). Safety does
+  not rest on it, as above; what verifying first adds is that the walk is not cut short.
+- **Tested, not proved:** that no per-object check in the view fails on a buffer `verify`
+  accepted. The facts `verify` establishes stay inside its loop and do not reach its caller.
+  `tests/view.cinch` reads the gold buffers, tables shared many times over, and the example
+  monster and a vector of unions with every one-byte mutation of each that verifies, and
+  asserts that each is read whole. Proving it would take an
+  invariant carried through `verify`'s tail-recursive loop, which the prover cannot state
+  yet (the gap is with the prover session).
+- **Refused, as it must be:** the false programs in
+  `proofs/false/verify-implies-safe-read/`: a vtable entry read with its bound one word too
+  loose, and a table's soffset read before its one check.
+- **Limits:** a nested flatbuffer is verified as a vector of bytes, as Rust does, and a
+  union's variant that is not a table is passed over.
+
+The handles stay inside `flatbuffers/view`, which exports plain-typed functions only: a
+type carrying a proof cannot yet be used from another module (friction 15, Cinch patch
+0056). With 0056 the view could export them, and a program could open a table once and read
+its own fields under that proof, instead of asking this module to walk the whole buffer. It
+would not by itself make `verify`'s acceptance imply the extents: that is the invariant above. A struct vector's elements are counted, not read: the loop that reads them would
+need `w * c` facts the prover does not take (`len * size`, with the prover session). Each
+bound is stated where it is used; a refinement alias indexed by `Nat` (`type In4 (n: Nat) =
+{ p: Nat | p + 4 <= n }`) checks on 078988572 and could name them once.
+
+`parser/terminates` is claimed in full: verifying and reading end on every input. Cinch
+refuses a recursion it cannot show to end unless the function is marked `#[diverges]`, and
+`proofs/check/terminates.cinch` denies that marker to everything it reaches. Offsets are
+unsigned, so an object refers to itself or forward, never back; what a hostile buffer can do
+is refer to one table many times. The walk counts its steps and stops with
+`ApparentSizeTooLarge`, `TooManyTables` or `DepthLimitReached`.
+
+Three effects keys are claimed over `read`, `verify`, `view`, `build` and `error`:
+`effects/pure-core`, `capability-only` and `foreign-listed`. No export has an effect in its
+type, none does input or output, and none reaches a C symbol outside the standard library. A
+store into a `Bytes` shows in no type, so these claims say nothing of one.
+
+What these proofs rest on, and what the library can touch or be touched by, is port.json's
+`environment`, printed as two tables by `python3 -m portkit.environment` in cinch-ports. Two
+answers matter most to a caller. A buffer changed after it was verified no longer has
+`verify`'s verdict, though each load still stays inside it. And `flatbuffers/build` exports
+`store-scalar` and `copy-bytes`, which write into the buffer they are given.
+
+The other keys of the parser and effects templates (`portbench/proof-sets.json` in
+cinch-ports) are not stated yet, and the tally counts them as unchecked: `parser/bounds`,
+`no-fault`, `validator-matches-spec`, `round-trip`, `non-malleable`,
+`single-fetch` and `bounded-resources`, and `effects/bounded-writes`.
 
 ## Speed
 
@@ -214,10 +282,9 @@ run.py callgrind                 # where bench-verify's instructions go; `-- ver
 
 - **The code compiles on both compilers**, the Rust seed (`test`) and Stage 3
   (`stage3`). A form one of them refuses waits until a patch to each compiler admits it
-  (the Cinch Patch Series' `README.md`, "Rules for a compiler patch"). The `u32` load's
-  `I64` bound needs the series' 0013 on each (its `compiler/` and `stage3/` patches), so a
-  runner's `CINCH` must be the seed with the series' compiler patches: the pinned, unpatched
-  seed refuses it until those land.
+  (the Cinch Patch Series' `README.md`, "Rules for a compiler patch"). Stage 3 needs
+  none of the series' patches from upstream dd48b4847 on. The `test` step's seed carries the
+  series' `compiler/` patches, as the runner builds it; the unpatched seed is not tested.
 - **A port is measured against the libraries it competes with, Python's and Rust's, on Stage 3,
   and each side calls the others directly** (Pehr, 2026-12-22). Stage 3 is the compiler
   users install; the Python and Rust libraries are what a user would otherwise choose. One

@@ -1,7 +1,7 @@
 {
  "port": "cinch-flatbuffers",
  "ship": ["port.json", "upstream.json", "main.cinch", "bench-i64.cinch", "bench-build.cinch", "bench-nat.cinch", "bench-verify.cinch",
-          "compare.cinch", "steps", "bench", "flatbuffers", "tests", "gold",
+          "compare.cinch", "steps", "bench", "flatbuffers", "tests", "proofs", "gold",
           "competitors/Cargo.toml", "competitors/Cargo.lock", "competitors/src",
           "routes/crates/Cargo.toml", "routes/crates/Cargo.lock"],
  "sources": {"cinch-bindings": {"ship": ["project"]}},
@@ -23,6 +23,170 @@
   "compare": {"help": "this library against Google's Rust and Python runtimes in one process, through the routes; the record into bench/results/; arguments go to bench/compare.py (--launches N, --rounds N)",
               "sandbox": "build", "script": "steps/compare.sh", "timing": true,
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]}
+ },
+ "environment": {
+  "trusted-base": {
+   "obligation-generation": {
+    "relied_on_by": "every claim"
+   },
+   "arithmetic-checker": {
+    "relied_on_by": [
+     "parser/verify-implies-safe-read",
+     "parser/terminates"
+    ]
+   },
+   "bit-vector-checker": {
+    "not_relied_on": "the byte laws in flatbuffers/build are proved with it, and no claim here cites one"
+   },
+   "sat-checker": {
+    "not_relied_on": "the port has no prim body of its own"
+   },
+   "core-recheck": {
+    "relied_on_by": "every claim"
+   },
+   "compiler-build": {
+    "relied_on_by": "every claim"
+   },
+   "lowering": {
+    "relied_on_by": "every claim"
+   },
+   "runtime": {
+    "relied_on_by": [
+     "parser/verify-implies-safe-read",
+     "parser/terminates"
+    ]
+   },
+   "declared-preconditions": {
+    "relied_on_by": [
+     "parser/verify-implies-safe-read"
+    ]
+   },
+   "foreign-code": {
+    "not_relied_on": "effects/foreign-listed holds with an empty list"
+   },
+   "buffer-length": {
+    "assumed": "a Bytes keeps its length for as long as the program holds it, whoever writes into it",
+    "relied_on_by": [
+     "parser/verify-implies-safe-read"
+    ],
+    "tested": "nothing",
+    "note": "a handle made by one check is used for later loads of the same object; data/bytes, read from its export list, has no operation that resizes one"
+   },
+   "memory": {
+    "assumed": "memory suffices: running out is outside every claim",
+    "relied_on_by": "every claim",
+    "tested": "nothing",
+    "note": "the verifier's options limit tables, depth and apparent size; no claim turns them into a limit on memory (parser/bounded-resources is not stated)"
+   },
+   "platform": {
+    "assumed": "64-bit Linux",
+    "relied_on_by": "every claim",
+    "tested": "the test suite, on the test machines only"
+   }
+  },
+  "isolation": {
+   "files": {
+    "excluded_by": [
+     "effects/pure-core"
+    ]
+   },
+   "standard-streams": {
+    "excluded_by": [
+     "effects/pure-core"
+    ]
+   },
+   "network": {
+    "excluded_by": [
+     "effects/pure-core"
+    ]
+   },
+   "environment-variables": {
+    "excluded_by": [
+     "effects/pure-core"
+    ]
+   },
+   "processes": {
+    "excluded_by": [
+     "effects/pure-core"
+    ]
+   },
+   "clock": {
+    "excluded_by": [
+     "effects/pure-core"
+    ]
+   },
+   "randomness": {
+    "excluded_by": [
+     "effects/pure-core"
+    ]
+   },
+   "raw-memory": {
+    "excluded_by": [
+     "effects/pure-core"
+    ]
+   },
+   "foreign-calls": {
+    "excluded_by": [
+     "effects/foreign-listed"
+    ],
+    "not_shown": "the runtime built-ins the standard library uses, which the list leaves out"
+   },
+   "caller-buffers": {
+    "used": "flatbuffers/build exports store-scalar and copy-bytes, which write into the Bytes they are given; the rest of the library, read from the source, writes only to buffers it allocates",
+    "not_shown": "that no other function writes into a caller's buffer: a write shows in no type"
+   },
+   "input-changed-by-task": {
+    "open": "no claim or test of this port covers it. DEFLATE's owners tried one program on plain dd48b4847, and Cinch refused to hand one Bytes to two tasks",
+    "not_shown": "that what verify accepted is still what is read; a load stays inside the buffer, since each object's check reads it as it stands"
+   },
+   "input-changed-by-foreign-code": {
+    "open": "no Cinch proof can see it; a caller must not let foreign code write during a call",
+    "not_shown": "that what verify accepted is still what is read; a load stays inside the buffer, since each object's check reads it as it stands"
+   },
+   "input-changed-by-another-process": {
+    "open": "a caller can lend a mapped file that another process writes",
+    "not_shown": "that what verify accepted is still what is read; and a mapped file made shorter faults outside anything a length check sees"
+   },
+   "memory-exhaustion": {
+    "open": "the runtime stops the program",
+    "not_shown": "how much memory a call needs"
+   }
+  }
+ },
+ "proofs": {
+  "effects/pure-core": {
+   "claim": "no export of flatbuffers/read, verify, view, build or error has an effect in its type, and the source of every module they reach, the standard library apart, holds no foreign import, no prim and no axiom. A store into a Bytes, the caller's included, shows in no type, so this says nothing of it",
+   "entry": "main.cinch",
+   "surface": ["flatbuffers/read.cinch", "flatbuffers/verify.cinch", "flatbuffers/view.cinch", "flatbuffers/build.cinch", "flatbuffers/error.cinch"],
+   "false": "proofs/false/effects-ambient"
+  },
+  "effects/capability-only": {
+   "claim": "no export of flatbuffers/read, verify, view, build or error does input or output, so none reaches a network, file, clock, environment or random source without a capability: the source of every module they reach, the standard library apart, holds no foreign import, no prim and no axiom",
+   "entry": "main.cinch",
+   "surface": ["flatbuffers/read.cinch", "flatbuffers/verify.cinch", "flatbuffers/view.cinch", "flatbuffers/build.cinch", "flatbuffers/error.cinch"],
+   "false": "proofs/false/effects-ambient"
+  },
+  "effects/foreign-listed": {
+   "claim": "flatbuffers/read, verify, view, build and error reach no C symbol, by a foreign import or from a prim; what the standard library calls is the compiler's",
+   "entry": "main.cinch",
+   "surface": ["flatbuffers/read.cinch", "flatbuffers/verify.cinch", "flatbuffers/view.cinch", "flatbuffers/build.cinch", "flatbuffers/error.cinch"],
+   "foreign": [],
+   "false": "proofs/false/effects-foreign"
+  },
+  "parser/verify-implies-safe-read": {
+   "claim": "every load flatbuffers/view makes is in bounds, each discharged by the extent its object's one check proved, so it holds on a buffer nobody verified too. Unproved: that verify's acceptance implies every per-object check passes, so the view repeats them. Limits: a nested buffer is verified as bytes, not as a buffer, and a union variant that is not a table is passed over",
+   "status": "partial",
+   "tested": "that on a buffer verify accepts no per-object check in the view fails, so verify-walk reads it whole: tests/view.cinch runs the gold buffers, tables shared many times over, and the example monster and a vector of unions with every one-byte mutation of each that verifies",
+   "check": "proofs/check/verify-implies-safe-read.cinch",
+   "proved": ["flatbuffers/view.cinch"],
+   "false": "proofs/false/verify-implies-safe-read"
+  },
+  "parser/terminates": {
+   "claim": "verifying and reading end on every input: each loop in flatbuffers/verify, view, read and build descends a list or a measure the checker proves smaller (steps left, bytes left), and none is marked #[diverges]; offsets are unsigned, so one refers to itself or forward, and a walk that shared or self-referring offsets prolong ends with ApparentSizeTooLarge when its steps run out",
+   "check": "proofs/check/terminates.cinch",
+   "proved": ["flatbuffers/verify.cinch", "flatbuffers/view.cinch", "flatbuffers/read.cinch", "flatbuffers/build.cinch"],
+   "false": "proofs/false/terminates"
+  }
  },
  "benches": {"compare": {
   "subject": "read and build the FlatBuffers example message, its monster",

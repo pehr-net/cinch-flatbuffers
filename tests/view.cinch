@@ -1,0 +1,78 @@
+-- | flatbuffers/view, whose loads are proved: the part of its claim that is tested.
+-- On every buffer `verify` accepts, no per-object check in the view fails and its walk
+-- does not run out of steps: the gold buffers, the example monster as built here, every
+-- one-byte mutation of it that verifies, and tables referred to many times over.
+
+import data/bytes as bytes
+import data/core (Err, List, Ok)
+import flatbuffers/build (
+  Builder, copy-bytes, finished-data, load-scalar, nat-of, store-scalar
+)
+import flatbuffers/verify (Schema, verify)
+import flatbuffers/view (verify-walk)
+import tests/check (Outcome, expect-true, outcome)
+import tests/read (example-monster)
+import tests/verify (monster-schema, movie, movie-schema, shared-tables)
+
+export view-tests
+
+-- | Whether the view reads `b` whole, given that it verifies; true when it does not
+-- verify.
+reads-if-verified: Schema -> Bytes -> Bool
+reads-if-verified sc b = case verify b sc of
+  Err _ -> True
+  Ok _ -> (case verify-walk b sc of
+    Ok _ -> True
+    Err _ -> False)
+
+-- | `bytes` with byte `i` raised by `d`, wrapping.
+mutated: Bytes -> I64 -> I64 -> Bytes
+mutated bytes i d =
+  let n = bytes/len-i64 bytes in
+  let out = bytes/new (nat-of n) in
+  let _ = copy-bytes out 0 bytes 0 n in
+  let _ = store-scalar out i 1 (bit-and-i64 (wrapping-add-i64 (load-scalar out i 1) d) 255) in
+  out
+
+-- | How many mutations at positions `i` to `n`, raised by `d`, verify but do not
+-- read whole through the view.
+#[decreases(n - i)]
+misses-at: Schema -> Bytes -> I64 -> I64 -> I64 -> I64 -> I64
+misses-at sc bytes d i n bad =
+  if i < n then misses-at sc bytes d (wrapping-add-i64 i 1) n (if reads-if-verified sc (mutated bytes i d) then bad else wrapping-add-i64 bad 1)
+    else bad
+
+#[decreases(256 - d)]
+misses: Schema -> Bytes -> I64 -> I64 -> I64
+misses sc bytes d bad =
+  if d < 256 then misses sc bytes (wrapping-add-i64 d 1) (misses-at sc bytes d 0 (bytes/len-i64 bytes) bad) else bad
+
+-- | The bytes a builder finished, or none.
+built-bytes: Builder -> Bytes
+built-bytes b = case finished-data b of
+  Ok bytes -> bytes
+  Err _ -> bytes/new 0
+
+verified-reads: Bytes -> Bool
+verified-reads b = reads-whole monster-schema b
+
+reads-whole: Schema -> Bytes -> Bool
+reads-whole sc b = case verify-walk b sc of
+  Ok _ -> True
+  Err _ -> False
+
+view-tests: Bytes -> Bytes -> List Outcome
+view-tests cpp python =
+  let built = built-bytes (example-monster False) in
+  [ outcome "view_reads_every_verified_gold_buffer" [
+      expect-true "C++ gold verifies and reads" (verified-reads cpp),
+      expect-true "Python gold verifies and reads" (verified-reads python),
+      expect-true "built monster verifies and reads" (verified-reads built) ],
+    outcome "view_reads_every_one_byte_mutation_that_verifies" [
+      expect-true "no verified mutation fails a view check" (eq-i64 (misses monster-schema built 1 0) 0) ],
+    outcome "view_reads_tables_shared_many_times" [
+      expect-true "under 1 KiB" (bytes/len-i64 (shared-tables 5) < 1024),
+      expect-true "8 to the 5 visits verify and read" (verified-reads (shared-tables 5)) ],
+    outcome "view_reads_a_vector_of_unions" [
+      expect-true "two attackers read" (reads-whole movie-schema (movie [1, 1] True True)),
+      expect-true "no verified mutation fails a view check" (eq-i64 (misses movie-schema (movie [1, 1] True True) 1 0) 0) ] ]

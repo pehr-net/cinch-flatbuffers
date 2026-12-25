@@ -13,6 +13,7 @@ import tests/dedup (dedup-tests)
 import tests/layout (layout-tests)
 import tests/read (read-tests)
 import tests/verify (verify-tests)
+import tests/view (view-tests)
 import data/path as path
 import effect/file as file
 
@@ -20,7 +21,7 @@ say: String -> [IO] Unit
 say s = ioWrite (string/to-bytes (string/concat s "\n"))
 
 all-tests: Bytes -> Bytes -> List Outcome
-all-tests cpp python = list/append (layout-tests ()) (list/append (dedup-tests ()) (list/append (read-tests cpp python) (verify-tests cpp python)))
+all-tests cpp python = list/append (layout-tests ()) (list/append (dedup-tests ()) (list/append (read-tests cpp python) (list/append (verify-tests cpp python) (view-tests cpp python))))
 
 -- | The whole of the file at `path` (a gold file, under 64 KiB), or no bytes.
 slurp: String -> [IO] Bytes

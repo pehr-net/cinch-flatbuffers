@@ -1,0 +1,13 @@
+-- | Must be refused: a table opened without its one check. flatbuffers/view's
+-- `table-at` reads the soffset at `t` only after `t + 4 <= bytes/len b` is decided;
+-- this one reads it first.
+import data/bytes as bytes
+
+ld32: (p + 4 <= bytes/len b) => (b: Bytes) -> (p: Nat) -> I64
+ld32 b p = u32-to-i64 (bytes/load-le32 b p)
+
+soffset-at: Bytes -> Nat -> I64
+soffset-at b t = ld32 b t
+
+main: Int
+main = 0

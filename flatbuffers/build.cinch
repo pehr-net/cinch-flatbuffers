@@ -50,7 +50,7 @@ export create-string, create-byte-string, create-shared-string
 export create-vector-scalars, create-vector-offsets, create-vector-structs
 export finish, finish-size-prefixed, finish-minimal, finished-data, unfinished-data, required
 export reset, store-scalar, load-scalar, copy-bytes, nat-of
-export abs-of, offset-to, sign-extend-i32
+export abs-of, offset-to, sign-extend, sign-extend-i32, target-of, vtable-at
 
 -- Byte access ---------------------------------------------------------------
 
@@ -115,16 +115,18 @@ byte1 v = bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 8)) 255
 join2: I64 -> I64 -> I64
 join2 lo hi = bit-or-i64 lo (wrapping-shl-i64 hi (wrapping-i64-to-u32 8))
 
--- | The `u32` at `i`, one load under one bound (0 outside `b`), in plain `I64` compares:
--- `bytes/len-i64` is never negative, so `n - 4` cannot wrap and the checker reads
--- `wrapping-sub-i64 n 4` as exactly that, which `bytes/load-le32-at` takes as
--- `i + 4 <= bytes/len-i64 b`. Needs cinch-arrow's patch 0013 on each compiler
--- (`upstream/stage3`, `upstream/compiler`); the bound sits inline, since a `let`
--- holding it is not read through.
+-- | The `u32` at `i`, one load under one bound (0 outside `b`). The last position with
+-- four bytes after it is taken in `Nat`, where `4 <= n` makes `n - 4` exact, and compared
+-- as a word, as `store-le32` does: the checker reads each step without knowing that
+-- `wrapping-sub-i64` did not wrap.
 load-u32: Bytes -> I64 -> I64
 load-u32 b i =
-  let n = bytes/len-i64 b in
-  if 0 <= i && i <= wrapping-sub-i64 n 4 then u32-to-i64 (bytes/load-le32-at b i) else 0
+  let n = bytes/len b in
+  if 0 <= i && 4 <= n then
+      let lim-n = n - 4 in
+      let lim = nat/to-i64 lim-n in
+      if i <= lim then u32-to-i64 (bytes/load-le32-at b i) else 0
+    else 0
 
 -- | Copy `n` bytes of `src` from `si` to `dst` at `di`; nothing when either
 -- range falls outside its buffer.
@@ -760,6 +762,26 @@ finished-data b = case b.bcold.cerr of
   Some e -> Err e
   None -> if finished-flag b then Ok (unfinished-data b) else Err (Misuse "finished-data before finish")
 
+-- The reader's arithmetic ------------------------------------------------------
+--
+-- Where flatbuffers/read goes from a word it loads. It stands here, beside the
+-- arithmetic that wrote the word, because the laws below state both: a law names only
+-- functions of its own module.
+
+-- | `v`, `bits` wide, sign-extended.
+sign-extend: I64 -> I64 -> I64
+sign-extend bits v =
+  let shift = wrapping-i64-to-u32 (wrapping-sub-i64 64 bits) in
+  wrapping-shr-i64 (wrapping-shl-i64 v shift) shift
+
+-- | Where the unsigned offset `off`, read at `p`, refers to.
+target-of: I64 -> I64 -> I64
+target-of p off = wrapping-add-i64 p off
+
+-- | Where the vtable of the table at `table` is, from the signed offset `soff` read there.
+vtable-at: I64 -> I64 -> I64
+vtable-at table soff = wrapping-sub-i64 table soff
+
 -- Laws ------------------------------------------------------------------------
 --
 -- What the builder's layout arithmetic guarantees, proved by the checker over the
@@ -801,3 +823,39 @@ sign-extend-i32-below-max v lo hi = by bv_decide
 -- share a slot.
 proof field-slots-distinct: (a: I64) -> (c: I64) -> (ra1: le-i64 0 a == True) -> (ra2: lt-i64 a 32768 == True) -> (rc1: le-i64 0 c == True) -> (rc2: lt-i64 c 32768 == True) -> (same: field-slot a == field-slot c) -> a == c
 field-slots-distinct a c ra1 ra2 rc1 rc2 same = by bv_decide
+
+-- The reader finds what the builder wrote. A value stored as `n` little-endian bytes and
+-- loaded back is its low `n` bits (`store-scalar`, `load-scalar`); that step goes through
+-- `Bytes` and is tested, not proved, as is that vector elements do not overlap (a law over
+-- `size * i` needs 64-bit multiplication, which `bv_decide` refuses). `l` is the buffer's
+-- length; the builder names a position by its revloc, the reader by `abs-of l` of it.
+
+-- The reader's 32-bit sign extension is the builder's.
+proof sign-extends-agree: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 4294967296 == True) -> sign-extend 32 v == sign-extend-i32 v
+sign-extends-agree v lo hi = by bv_decide
+
+-- A signed value stored as its low 8, 16 or 32 bits reads back as itself.
+proof i8-round-trip: (v: I64) -> (r1: le-i64 (-128) v == True) -> (r2: lt-i64 v 128 == True) -> sign-extend 8 (bit-and-i64 v 255) == v
+i8-round-trip v r1 r2 = by bv_decide
+
+proof i16-round-trip: (v: I64) -> (r1: le-i64 (-32768) v == True) -> (r2: lt-i64 v 32768 == True) -> sign-extend 16 (bit-and-i64 v 65535) == v
+i16-round-trip v r1 r2 = by bv_decide
+
+proof i32-round-trip: (v: I64) -> (r1: le-i64 (-2147483648) v == True) -> (r2: lt-i64 v 2147483648 == True) -> sign-extend 32 (bit-and-i64 v 4294967295) == v
+i32-round-trip v r1 r2 = by bv_decide
+
+-- An offset the builder writes at `at` to `target` (`push-offset`: the root, offset
+-- fields, vectors of offsets) leads the reader to `target`, whenever it fits a `u32`.
+proof offset-reaches-target: (l: I64) -> (at: I64) -> (target: I64) -> (fits1: le-i64 0 (offset-to at target) == True) -> (fits2: lt-i64 (offset-to at target) 4294967296 == True) -> target-of (abs-of l at) (bit-and-i64 (offset-to at target) 4294967295) == abs-of l target
+offset-reaches-target l at target fits1 fits2 = by bv_decide
+
+-- A vtable entry the builder writes for a field at `fat` of the table at `objrev`
+-- (`write-fields`) leads the reader's `field-pos` to the field, whenever it fits a `u16`.
+proof entry-reaches-field: (l: I64) -> (objrev: I64) -> (fat: I64) -> (fits1: le-i64 0 (offset-to objrev fat) == True) -> (fits2: lt-i64 (offset-to objrev fat) 65536 == True) -> target-of (abs-of l objrev) (bit-and-i64 (offset-to objrev fat) 65535) == abs-of l fat
+entry-reaches-field l objrev fat fits1 fits2 = by bv_decide
+
+-- The signed offset `end-table` writes at a table to its vtable at `final`, read back
+-- sign-extended, leads `field-pos` to that vtable: before the table or after it, as
+-- long as the distance fits an `i32`.
+proof soffset-reaches-vtable: (l: I64) -> (objrev: I64) -> (final: I64) -> (fits1: le-i64 (-2147483648) (offset-to final objrev) == True) -> (fits2: lt-i64 (offset-to final objrev) 2147483648 == True) -> vtable-at (abs-of l objrev) (sign-extend 32 (bit-and-i64 (offset-to final objrev) 4294967295)) == abs-of l final
+soffset-reaches-vtable l objrev final fits1 fits2 = by bv_decide

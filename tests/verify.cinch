@@ -13,21 +13,21 @@ import data/string (String)
 import data/string as string
 import flatbuffers/build (
   Builder, builder-new, copy-bytes, create-byte-string, create-string, create-vector-offsets,
-  end-table, field-slot, finish, finished-data, load-scalar, nat-of, slot-i16, slot-offset,
+  create-vector-scalars, end-table, field-slot, finish, finished-data, load-scalar, nat-of, slot-i16, slot-i32, slot-offset,
   slot-u64, slot-u8, start-table, store-scalar
 )
 import flatbuffers/error (FbError, error-kind, error-text)
 import flatbuffers/read (read-u32, read-u8, ref-pos, root-pos)
 import flatbuffers/verify (
-  EScalar, EString, EStruct, ETable, FScalar, FString, FStruct, FTable, FUnion, FVector,
-  Options, Schema, TableDef, field, required-field, verify, verify-size-prefixed, verify-with
+  EScalar, EString, EStruct, ETable, FScalar, FString, FStruct, FTable, FUnion, FUnionVector,
+  FVector, Options, Schema, TableDef, field, required-field, verify, verify-size-prefixed, verify-with
 )
 import tests/check (Outcome, bytes-of, expect-true, outcome)
 import tests/read (
   example-monster, hp-slot, monster-checks, name-slot, test-type-slot, testarrayofstring-slot
 )
 
-export verify-tests, monster-schema
+export verify-tests, monster-schema, shared-tables, movie, movie-schema
 
 -- Monster's schema ---------------------------------------------------------------
 
@@ -59,6 +59,9 @@ monster-schema = Schema {
 
 enemy-slot: I64
 enemy-slot = field-slot 12
+
+testarrayoftables-slot: I64
+testarrayoftables-slot = field-slot 11
 
 referrables-slot: I64
 referrables-slot = field-slot 35
@@ -120,7 +123,8 @@ verify-tests cpp python = [
   missing-null-terminator (),
   invalid-utf8 (),
   truncated-buffer (),
-  unaligned-root () ]
+  unaligned-root (),
+  vector-of-unions () ]
 
 -- | `bytes` with byte `i` raised by `d`, wrapping.
 mutated: Bytes -> I64 -> I64 -> Bytes
@@ -213,6 +217,22 @@ verifier-in-too-deep _ =
     expect-kind "max_depth 10" (verify-with (with-depth 10) buf monster-schema) "DepthLimitReached",
     expect-verified "max_depth 11" (verify-with (with-depth 11) buf monster-schema) ]
 
+-- | `levels` monsters, each naming the one before it eight times over in one vector: a few
+-- hundred bytes that a reader following every offset visits 8 to the `levels` times.
+#[decreases(k)]
+shared: Builder -> I64 -> I64 -> Nat -> (Builder, I64)
+shared b name prev k = if k == 0 then (b, prev) else
+  let (b1, ts) = create-vector-offsets b (rep 8 prev) in
+  let (b2, m) = named-monster b1 name testarrayoftables-slot ts in
+  shared b2 name m (k - 1)
+
+shared-tables: Nat -> Bytes
+shared-tables levels =
+  let (b1, name) = create-string (builder-new ()) "foo" in
+  let (b2, leaf) = named-monster b1 name enemy-slot 0 in
+  let (b3, top) = shared b2 name leaf levels in
+  finished (finish b3 top None)
+
 -- Ours: one test per error the Rust tests do not reach. --------------------------------
 
 missing-required-field: Unit -> Outcome
@@ -271,3 +291,47 @@ unaligned-root _ =
   let bytes = finished (example-monster False) in
   outcome "verifier_unaligned_root" [
     expect-kind "a root offset of 1" (verify (mutated bytes 0 (wrapping-sub-i64 1 (read-u8 bytes 0))) monster-schema) "Unaligned" ]
+
+-- Vectors of unions, which the Rust runtime does not support: the C++ runtime's checks
+-- (`VerifyCharacterVector` in its generated code), on the tables of upstream's
+-- tests/union_vector/union_vector.fbs. --------------------------------------------------
+
+-- | Movie, whose characters are attackers (discriminant 1) or variants that are not
+-- tables, which the verifier passes over.
+movie-schema: Schema
+movie-schema = Schema {
+  stables = [
+    TableDef { tname = "Movie", tfields = [field "characters" 3 (FUnionVector [(1, 1)])] },
+    TableDef { tname = "Attacker", tfields = [field "sword_attack_damage" 0 (FScalar 4)] } ],
+  sroot = 0 }
+
+-- | A movie of two attackers, its discriminants `kinds`; a field is left out when its flag
+-- is unset.
+movie: List I64 -> Bool -> Bool -> Bytes
+movie kinds with-kinds with-values =
+  let (b1, t1) = start-table (builder-new ()) in
+  let (b2, a1) = end-table (slot-i32 b1 (field-slot 0) 7 0) t1 in
+  let (b3, t2) = start-table b2 in
+  let (b4, a2) = end-table (slot-i32 b3 (field-slot 0) 9 0) t2 in
+  let (b5, values) = create-vector-offsets b4 [a1, a2] in
+  let (b6, ks) = create-vector-scalars b5 1 kinds in
+  let (b7, t) = start-table b6 in
+  let b8 = if with-kinds then slot-offset b7 (field-slot 2) ks else b7 in
+  let b9 = if with-values then slot-offset b8 (field-slot 3) values else b8 in
+  let (b10, m) = end-table b9 t in
+  finished (finish b10 m None)
+
+vector-of-unions: Unit -> Outcome
+vector-of-unions _ =
+  let whole = movie [1, 1] True True in
+  let m = root-pos whole in
+  let values = ref-pos whole m (field-slot 3) in
+  let past = mutated whole (wrapping-add-i64 values 7) 16 in
+  outcome "verifier_vector_of_unions" [
+    expect-verified "two attackers" (verify whole movie-schema),
+    expect-verified "a variant that is no table" (verify (movie [1, 5] True True) movie-schema),
+    expect-verified "neither vector" (verify (movie [1, 1] False False) movie-schema),
+    expect-kind "one discriminant for two values" (verify (movie [1] True True) movie-schema) "InconsistentUnion",
+    expect-kind "values without discriminants" (verify (movie [1, 1] False True) movie-schema) "InconsistentUnion",
+    expect-kind "discriminants without values" (verify (movie [1, 1] True False) movie-schema) "InconsistentUnion",
+    expect-kind "an attacker outside the buffer" (verify past movie-schema) "RangeOutOfBounds" ]

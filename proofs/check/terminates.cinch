@@ -1,0 +1,60 @@
+-- | The check of parser/terminates. A Cinch function terminates unless it is marked
+-- `#[diverges]`: every recursion descends its argument's structure or a measure the
+-- checker proves smaller at each call. This module denies the marker to anything it
+-- reaches, in flatbuffers/verify, view, read and build and in what they import, so its
+-- build with Stage 3 is the claim. Each function a reader of untrusted bytes calls is
+-- reached from `main`.
+--
+-- Run, it verifies and reads 64 zero bytes, where every offset is 0 and so refers to
+-- itself, and exits 0 when that ended.
+#![deny(undeclared-diverges)]
+
+import data/bytes as bytes
+import data/core (Err, None, Ok, Option, Some)
+import flatbuffers/read (
+  field-pos, get-bool, get-f32, get-f64, get-ref, get-scalar, get-signed, get-string,
+  has-identifier, ref-pos, root-pos, size-prefixed-root-pos, string-at, vector-at, vector-len
+)
+import flatbuffers/verify (
+  EString, ETable, FString, FTable, FVector, Schema, TableDef, default-options, field,
+  verify, verify-size-prefixed, verify-size-prefixed-with, verify-with
+)
+import flatbuffers/view (verify-walk)
+
+-- | A table of itself: a string, a table, a vector of strings and one of tables.
+looped: Schema
+looped = Schema { stables = [TableDef { tname = "T", tfields = [
+  field "s" 0 FString, field "t" 1 (FTable 0),
+  field "ss" 2 (FVector EString), field "ts" 3 (FVector (ETable 0)) ] }], sroot = 0 }
+
+verified: Bytes -> I64
+verified b =
+  let a = case verify b looped of { Ok _ -> 1; Err _ -> 0 } in
+  let c = case verify-with default-options b looped of { Ok _ -> 1; Err _ -> 0 } in
+  let d = case verify-size-prefixed b looped of { Ok _ -> 1; Err _ -> 0 } in
+  let e = case verify-size-prefixed-with default-options b looped of { Ok _ -> 1; Err _ -> 0 } in
+  let f = case verify-walk b looped of { Ok _ -> 1; Err _ -> 0 } in
+  wrapping-add-i64 (wrapping-add-i64 (wrapping-add-i64 a c) (wrapping-add-i64 d e)) f
+
+present: Option a -> I64
+present o = case o of
+  Some _ -> 1
+  None -> 0
+
+read-every-way: Bytes -> I64
+read-every-way b =
+  let t = root-pos b in
+  let ints = wrapping-add-i64 (wrapping-add-i64 (field-pos b t 4) (ref-pos b t 4)) (wrapping-add-i64 (get-scalar b t 4 4 0) (get-signed b t 4 4 0)) in
+  let vecs = wrapping-add-i64 (wrapping-add-i64 (vector-len b t) (vector-at b t 0)) (size-prefixed-root-pos b) in
+  let strs = wrapping-add-i64 (present (string-at b t)) (present (get-string b t 4)) in
+  let refs = present (get-ref b t 4) in
+  let flags = if has-identifier b "MONS" False || get-bool b t 4 False then 1 else 0 in
+  let floats = (case get-f32 b t 4 0.0 of
+    _ -> case get-f64 b t 4 0.0 of
+      _ -> 1) in
+  wrapping-add-i64 (wrapping-add-i64 (wrapping-add-i64 ints vecs) (wrapping-add-i64 strs refs)) (wrapping-add-i64 flags floats)
+
+main: Int
+main =
+  let b = bytes/new 64 in
+  if (-1) < wrapping-add-i64 (verified b) (read-every-way b) then 0 else 1

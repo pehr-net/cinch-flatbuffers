@@ -1,0 +1,17 @@
+-- | The check of parser/verify-implies-safe-read: its build with Stage 3 discharges
+-- every load precondition in flatbuffers/view, whose handles carry each object's
+-- extent, checked once. Run, it reads the example monster through `verify-walk`
+-- and exits 0 when the walk read it whole.
+
+import data/core (Err, Ok)
+import flatbuffers/build (finished-data)
+import flatbuffers/view (verify-walk)
+import tests/read (example-monster)
+import tests/verify (monster-schema)
+
+main: Int
+main = case finished-data (example-monster False) of
+  Err _ -> 2
+  Ok bytes -> (case verify-walk bytes monster-schema of
+    Ok _ -> 0
+    Err _ -> 1)

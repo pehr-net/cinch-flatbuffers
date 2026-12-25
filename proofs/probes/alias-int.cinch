@@ -1,0 +1,13 @@
+-- | a1: an alias with an Int index, as the reference's InRange takes, holding a value the
+-- | branch fact proves.
+import data/core (None, Option, Some)
+
+type Below (n: Int) = { x: Int | x < n }
+
+pick: Int -> Option (Below 10)
+pick x = if x < 10 then Some x else None
+
+main: Int
+main = case pick 3 of
+  Some _ -> 0
+  None -> 1

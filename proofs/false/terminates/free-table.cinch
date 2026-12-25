@@ -1,0 +1,16 @@
+-- | Must be refused: flatbuffers/verify's walk with opening a table made free. Its fuel
+-- stays the same, so tables that name each other are opened for ever.
+import data/bytes as bytes
+
+-- | Where the next table is: at `at` itself when the offset there is 0.
+next-table: Bytes -> I64 -> I64
+next-table b at = if at < bytes/len-i64 b then at else 0
+
+#[decreases(fuel)]
+walk: Bytes -> Bool -> I64 -> Nat -> I64
+walk b opening at fuel = if fuel == 0 then at
+  else if opening then walk b opening (next-table b at) fuel
+  else walk b True at (fuel - 1)
+
+main: Int
+main = if eq-i64 (walk (bytes/new 8) False 0 4) 0 then 0 else 1
