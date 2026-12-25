@@ -47,13 +47,13 @@ which this repository does not take. A table is read and verified through a sche
 | Fixed-size arrays | Covered by `FStruct` | `flatc` allows one only inside a struct, whose bytes are checked as one |
 | Nested flatbuffers in the verifier | As bytes only, as in Rust | Verify the bytes by themselves before reading them as a buffer |
 
-56 tests, all passing at `--opt-level` 0 and 2 on Cinch dd48b4847.
+58 tests, all passing on Cinch dd48b4847, on the seed compiler and on Stage 3 at `--opt 2` with a
+2 MiB stack.
 
-**Known fault: verify a buffer from outside before you read strings from it.** Reading a string
-(`string-at`, `get-string`) allocates as many bytes as the string's length says before checking
-that they are in the buffer. In a damaged buffer that nobody verified, one string can ask for up
-to 4 GiB of memory. `verify` refuses such a buffer and does not have the fault. v0.1.0 and v0.1.1
-both have it; a repair is written and being tested.
+**Fault in v0.1.0 and v0.1.1: verify a buffer from outside before you read strings from it.** There,
+reading a string (`string-at`, `get-string`) from a damaged buffer that nobody verified can ask for
+up to 4 GiB of memory. Here the string's length is checked first, and one that does not fit gives
+`None`. `verify` never had the fault.
 
 A schema is a value: each table lists its fields (name, id, type, required), a type is a
 scalar or struct of so many bytes, a string, a table by index, a vector of one of those, or
@@ -72,22 +72,24 @@ nothing:
 run.py exports
 ```
 
-It passes its 12 cases from both languages, with one answer and no memory left behind
+It passes its 15 cases from both languages, with one answer and no memory left behind
 (2026-12-25, `conformance/routes/result.json`): two of Google's gold buffers accepted, eight
-damaged ones refused with codes 1 to 7, and two unusable schemas refused with 13.
+damaged ones refused with codes 1 to 7, two unusable schemas refused with 13, and three inputs of
+1 to 1.6 MB accepted: a message of 125,000 tables, a schema of 135,000 tables and a table of 135,000
+fields, and a schema whose 125,000 fields name one union of 125,000 variants.
 
 - Codes 8 to 10, the limits, have no case here; `tests/verify.cinch` meets each limit.
 - The proofs below cover the verifier and not `flatbuffers/schema`, which reads the `.bfbs`
-  file. Give it schemas you trust: **a small hostile schema can use up memory** (2026-12-25, from the
-  source, not measured). Each field that names a union gets its own list of the union's variants, so
-  a file of a megabyte with 100,000 such fields and a union of 100,000 variants asks for ten
-  thousand million entries. The verifier's limits do not count them.
+  file. Give it schemas you trust: a hostile schema can cost time. A table and a union's variant are
+  found by walking a list, so a schema of a megabyte can make each step of a check a long one
+  (from the source, not measured). That it does not use up the stack or the memory is tested on
+  the three long cases above, on a 2 MiB stack, and not proved.
 - The two libraries offer much this package does not: building, reading fields, and accessors
   generated from a schema.
 
 ## What is proved, and what is tested
 
-The 56 tests check behaviour on the inputs they run. On top of them, the checker proves 16
+The 58 tests check behaviour on the inputs they run. On top of them, the checker proves 16
 laws about the builder's and the reader's arithmetic for every 64-bit input their
 hypotheses allow (`proof` blocks at the end of `flatbuffers/build.cinch`, checked by `bv_decide` on every build). A proof runs nothing, so
 it costs no speed. The functions the laws name are the ones the code calls, not copies.
@@ -202,7 +204,7 @@ run.py fetch         # upstream's source and the judge's crates, once
 run.py conformance
 ```
 
-All 22,012 cases pass (2026-12-25, Cinch dd48b4847 with no patch of ours, `--opt 2`;
+All 22,013 cases pass (2026-12-25, Cinch dd48b4847 with no patch of ours, `--opt 2`;
 `conformance/result.json`):
 
 | Buffers | Cases | Both accept | Both refuse |
@@ -211,6 +213,7 @@ All 22,012 cases pass (2026-12-25, Cinch dd48b4847 with no patch of ours, `--opt
 | Random monsters Google's runtime wrote, half with their size in front | 2,000 | 2,000 | 0 |
 | Those with one to three changes, or cut short | 20,000 | 6,083 | 13,917 |
 | Either side of the limits on depth, tables and size | 8 | 5 | 3 |
+| A message of 125,000 tables, 1 MB | 1 | 1 | 0 |
 
 All ten kinds of refusal occur; each limit's is met by the one buffer past it.
 
