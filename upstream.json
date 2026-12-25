@@ -13,6 +13,7 @@
     "flatbuffers/read.cinch": ["rust/flatbuffers/src/table.rs", "rust/flatbuffers/src/vtable.rs", "rust/flatbuffers/src/vector.rs", "rust/flatbuffers/src/primitives.rs"],
     "flatbuffers/verify.cinch": ["rust/flatbuffers/src/verifier.rs"],
     "flatbuffers/error.cinch": ["rust/flatbuffers/src/verifier.rs"],
+    "conformance.cinch": ["tests/monster_test.fbs"],
     "tests/dedup.cinch": ["tests/rust_usage_test/tests/integration_test.rs"],
     "tests/layout.cinch": ["tests/rust_usage_test/tests/integration_test.rs"],
     "tests/read.cinch": ["tests/rust_usage_test/tests/integration_test.rs"],

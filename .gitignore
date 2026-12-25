@@ -19,3 +19,7 @@ __pycache__/
 scratch/*
 !scratch/README.md
 !scratch/CACHEDIR.TAG
+
+# Google's generated code, copied in by steps/conformance.sh for the build.
+/conformance/judge/src/monster_test/
+/conformance/judge/target/
