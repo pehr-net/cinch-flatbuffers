@@ -72,7 +72,10 @@ damaged ones refused with codes 1 to 7, and two unusable schemas refused with 13
 
 - Codes 8 to 10, the limits, have no case here; `tests/verify.cinch` meets each limit.
 - The proofs below cover the verifier and not `flatbuffers/schema`, which reads the `.bfbs`
-  file. Give it schemas you trust.
+  file. Give it schemas you trust: **a small hostile schema can use up memory** (2026-12-25, from the
+  source, not measured). Each field that names a union gets its own list of the union's variants, so
+  a file of a megabyte with 100,000 such fields and a union of 100,000 variants asks for ten
+  thousand million entries. The verifier's limits do not count them.
 - The two libraries offer much this package does not: building, reading fields, and accessors
   generated from a schema.
 

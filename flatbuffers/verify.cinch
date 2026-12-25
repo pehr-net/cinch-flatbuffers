@@ -382,17 +382,19 @@ run b o sc mode a c d fs stack size tables depth fuel = if fuel == 0 then Err Ap
                           else run b o sc 1 (wrapping-add-i64 at 4) n kind Nil (Resume 0 a c d more stack) s3 tables depth (fuel - 1))
                     _ -> Err (Misuse "a field type the walk does not know")
 
-widest: List TableDef -> Nat
-widest ts = case ts of
-  Nil -> 0
-  Cons t rest -> let w = list/length-nat t.tfields in
-    let r = widest rest in
-    if r < w then w else r
+-- | The most fields a table of `ts` has, or `most` if that is more. The schema can come from outside,
+-- so the walk over its tables keeps no stack for each.
+widest: List TableDef -> Nat -> Nat
+widest ts most = case ts of
+  Nil -> most
+  Cons t rest ->
+    let w = list/length-nat t.tfields in
+    widest rest (if most < w then w else most)
 
 -- | The walk's bound: one step per byte the size limit allows, twice over,
 -- and each table's bookkeeping.
 fuel-for: Options -> Schema -> Nat
-fuel-for o sc = 2 * nat-of o.osize + nat-of o.otables * (widest sc.stables + 3) + 1
+fuel-for o sc = 2 * nat-of o.osize + nat-of o.otables * (widest sc.stables 0 + 3) + 1
 
 -- | Verify the root table the offset at `pos` refers to.
 verify-at: Bytes -> Options -> Schema -> I64 -> Result FbError Unit

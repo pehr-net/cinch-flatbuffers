@@ -12,6 +12,9 @@
 //! - `s4-limits`: one buffer each side of the verifier's limits on depth, tables and size;
 //! - `s5-long`: the route case of 125,000 empty tables, conformance/routes/many-small-tables.mon.
 //!
+//! Before them it reads the long route case's schema, conformance/routes/many-small-tables.bfbs, which
+//! conformance.cinch has no use for: Google's runtime must accept it, with `Monster` as its root.
+//!
 //! A case passes when this library gives Google's verdict (accepted, or refused for the same kind
 //! of fault) and, for a buffer both accept, when the monster this library read out of it and
 //! wrote anew verifies here, carries the identifier, and equals the monster Google's runtime
@@ -20,6 +23,9 @@
 
 #[allow(dead_code, unused_imports, mismatched_lifetime_syntaxes, unsafe_op_in_unsafe_fn, clippy::all)]
 mod monster_test;
+
+#[allow(dead_code, unused_imports, deprecated, mismatched_lifetime_syntaxes, clippy::all)]
+mod reflection_generated;
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -329,12 +335,30 @@ fn judge(c: &Case, answer: &[u8]) -> (u8, Option<String>) {
     (verdict, fault)
 }
 
+/// Google's verdict on the long schema: how many tables and structs it holds, or what is wrong.
+fn long_schema() -> Result<String, String> {
+    let file = "conformance/routes/many-small-tables.bfbs";
+    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    let schema = flatbuffers::root::<reflection_generated::reflection::Schema>(&bytes).map_err(|e| format!("{file}: refused: {e}"))?;
+    match schema.root_table() {
+        Some(t) if t.name() == "MyGame.Example.Monster" => Ok(format!("{file}: accepted, {} tables and structs", schema.objects().len())),
+        _ => Err(format!("{file}: its root is not Monster")),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [testee, tests, result, date] = &args[..] else {
         eprintln!("usage: judge TESTEE TESTS RESULT DATE");
         return ExitCode::from(2);
     };
+    match long_schema() {
+        Ok(said) => println!("{said}"),
+        Err(why) => {
+            println!("FAIL {why}");
+            return ExitCode::from(1);
+        }
+    }
     let gold = ["monsterdata_test.mon", "monsterdata_python_wire.mon", "monsterdata_go_wire.mon.sp", "unicode_test.mon"];
     let gold: Vec<Case> = gold.iter().map(|f| Case {
         name: f.to_string(),
