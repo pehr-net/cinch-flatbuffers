@@ -7,7 +7,7 @@
 # dependent's build.
 schema = 2
 name = "pehr-net/cinch-flatbuffers"
-version = "0.1.1"
+version = "0.1.2"
 description = "A FlatBuffers runtime in Cinch: builder, reader and verifier, schema as data"
 license = "Apache-2.0"
 license-file = "LICENSE"

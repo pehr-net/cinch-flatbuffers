@@ -52,7 +52,7 @@ which this repository does not take. A table is read and verified through a sche
 
 **Fault in v0.1.0 and v0.1.1: verify a buffer from outside before you read strings from it.** There,
 reading a string (`string-at`, `get-string`) from a damaged buffer that nobody verified can ask for
-up to 4 GiB of memory. Here the string's length is checked first, and one that does not fit gives
+up to 4 GiB of memory. 0.1.2 checks the string's length first, and one that does not fit gives
 `None`. `verify` never had the fault.
 
 A schema is a value: each table lists its fields (name, id, type, required), a type is a
