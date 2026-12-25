@@ -49,6 +49,12 @@ which this repository does not take. A table is read and verified through a sche
 
 56 tests, all passing at `--opt-level` 0 and 2 on Cinch dd48b4847.
 
+**Known fault: verify a buffer from outside before you read strings from it.** Reading a string
+(`string-at`, `get-string`) allocates as many bytes as the string's length says before checking
+that they are in the buffer. In a damaged buffer that nobody verified, one string can ask for up
+to 4 GiB of memory. `verify` refuses such a buffer and does not have the fault. v0.1.0 and v0.1.1
+both have it; a repair is written and being tested.
+
 A schema is a value: each table lists its fields (name, id, type, required), a type is a
 scalar or struct of so many bytes, a string, a table by index, a vector of one of those, or
 a union with its table alternatives. `tests/verify.cinch` writes Monster's schema that way.
