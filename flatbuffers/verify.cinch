@@ -23,7 +23,6 @@ import data/bool (not)
 import data/bytes as bytes
 import data/core (Cons, Err, List, Nil, None, Ok, Option, Result, Some)
 import data/list (nth)
-import data/list as list
 import data/nat as nat
 import data/string (String)
 import flatbuffers/build (field-slot, nat-of)
@@ -388,8 +387,15 @@ widest: List TableDef -> Nat -> Nat
 widest ts most = case ts of
   Nil -> most
   Cons t rest ->
-    let w = list/length-nat t.tfields in
+    let w = field-count t.tfields 0 in
     widest rest (if most < w then w else most)
+
+-- | `n` more than the length of `fs`, counted without a frame for each field, which the standard
+-- library's `length-nat` keeps.
+field-count: List Field -> Nat -> Nat
+field-count fs n = case fs of
+  Nil -> n
+  Cons _ rest -> field-count rest (n + 1)
 
 -- | The walk's bound: one step per byte the size limit allows, twice over,
 -- and each table's bookkeeping.
