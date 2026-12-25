@@ -3,23 +3,23 @@
  "passed": 22013,
  "total": 22013,
  "date": "2026-12-25",
- "port_commit": "2610ca7a6",
+ "port_commit": "c25983cff",
  "sections": {
   "s1-gold": {
-   "cases": 4,
-   "failed": 0,
+   "passed": 4,
+   "total": 4,
    "accepted": 4,
    "refused": {}
   },
   "s2-generated": {
-   "cases": 2000,
-   "failed": 0,
+   "passed": 2000,
+   "total": 2000,
    "accepted": 2000,
    "refused": {}
   },
   "s3-damaged": {
-   "cases": 20000,
-   "failed": 0,
+   "passed": 20000,
+   "total": 20000,
    "accepted": 6083,
    "refused": {
     "RangeOutOfBounds": 7449,
@@ -32,8 +32,8 @@
    }
   },
   "s4-limits": {
-   "cases": 8,
-   "failed": 0,
+   "passed": 8,
+   "total": 8,
    "accepted": 5,
    "refused": {
     "TooManyTables": 1,
@@ -42,8 +42,8 @@
    }
   },
   "s5-long": {
-   "cases": 1,
-   "failed": 0,
+   "passed": 1,
+   "total": 1,
    "accepted": 1,
    "refused": {}
   }
