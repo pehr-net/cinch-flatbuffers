@@ -114,11 +114,15 @@ variants: Bytes -> Parts -> I64 -> I64 -> (k: Nat) -> List (I64, Nat) -> List (I
 variants b ps v i k acc = if k == 0 then reverse acc else
   let val = vector-at b v i in
   let ty = ref-pos b val (field-slot 3) in
-  let more = if eq-i64 ty 0 || not (eq-i64 (base-type b ty) 15) then acc
+  variants b ps v (wrapping-add-i64 i 1) (k - 1) (with-variant b ps val ty acc)
+
+-- | `acc` with the variant at `val`, of the type at `ty`, when that is a table.
+with-variant: Bytes -> Parts -> I64 -> I64 -> List (I64, Nat) -> List (I64, Nat)
+with-variant b ps val ty acc =
+  if eq-i64 ty 0 || not (eq-i64 (base-type b ty) 15) then acc
     else (case object-type b ps (type-index b ty) of
       Some (ETable t) -> Cons (get-signed b val (field-slot 1) 8 0, t) acc
-      _ -> acc) in
-  variants b ps v (wrapping-add-i64 i 1) (k - 1) more
+      _ -> acc)
 
 -- | The variants of the union that is enum `i`.
 union-of: Bytes -> Parts -> I64 -> Option (List (I64, Nat))
@@ -178,11 +182,13 @@ fields-from b ps v i k acc = if k == 0 then Some (reverse acc) else
     else case reading b ps (ref-pos b f (field-slot 1)) of
       Skip -> fields-from b ps v next (k - 1) acc
       Unsupported -> None
-      Take t ->
-        let made = Field {
-          fname = name-of b f, fid = get-scalar b f (field-slot 2) 2 0, ftype = t,
-          frequired = get-bool b f (field-slot 7) False } in
-        fields-from b ps v next (k - 1) (Cons made acc)
+      Take t -> fields-from b ps v next (k - 1) (Cons (field-of b f t) acc)
+
+-- | The field at `f`, of type `t`.
+field-of: Bytes -> I64 -> FieldType -> Field
+field-of b f t = Field {
+  fname = name-of b f, fid = get-scalar b f (field-slot 2) 2 0, ftype = t,
+  frequired = get-bool b f (field-slot 7) False }
 
 -- | The objects from the `k`th last on. A struct keeps its place, so that an index means the
 -- same object here as in the file, and has no fields: nothing refers to it as a table.
