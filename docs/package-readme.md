@@ -23,9 +23,7 @@ From Rust:
 cinch_flatbuffers::verify(&buffer, &schema)?;   // Err(Error { code }) when it is refused
 ```
 
-A buffer that verifies gives an empty byte string, which Python counts as false: rely on the
-exception, not on the value. Then read the buffer with any FlatBuffers library, and let nothing
-write to it meanwhile.
+Then read the buffer with any FlatBuffers library, and let nothing write to it meanwhile.
 
 | Code | The buffer was refused because |
 | --- | --- |

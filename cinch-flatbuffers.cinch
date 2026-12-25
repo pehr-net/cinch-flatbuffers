@@ -16,9 +16,8 @@
 --   this library; 13 the schema is not a `.bfbs` file, is malformed, or has a field this
 --   library cannot verify.
 --
--- The answer is a status, so nothing is ever written at `out` (`cap`). The pair is there so
--- that the loader and the macro raise (Python) or return Err (Rust) with the code; a buffer
--- that verifies gives them an empty byte string.
+-- Rust and Python see none of this: an accepted buffer gives Ok(()) or None, and a refused one
+-- returns Err or raises, with the code.
 
 import data/core (Err, Ok)
 import flatbuffers/error (
@@ -28,29 +27,29 @@ import flatbuffers/error (
 )
 import flatbuffers/schema (load-schema)
 import flatbuffers/verify as verifier
-import route/lent (lent-bytes)
+import route/lent (lent-bytes, refused)
 
--- | What the export returns for each refusal of the buffer.
+-- | Each refusal's code, which the export returns negated.
 code: FbError -> I64
 code e = case e of
-  RangeOutOfBounds _ _ -> -1
-  Unaligned _ _ -> -2
-  SignedOffsetOutOfBounds _ _ -> -3
-  MissingRequiredField _ -> -4
-  InconsistentUnion _ -> -5
-  Utf8Error _ -> -6
-  MissingNullTerminator _ -> -7
-  TooManyTables -> -8
-  ApparentSizeTooLarge -> -9
-  DepthLimitReached -> -10
-  Misuse _ -> -11
-  TooLarge -> -12
+  RangeOutOfBounds _ _ -> 1
+  Unaligned _ _ -> 2
+  SignedOffsetOutOfBounds _ _ -> 3
+  MissingRequiredField _ -> 4
+  InconsistentUnion _ -> 5
+  Utf8Error _ -> 6
+  MissingNullTerminator _ -> 7
+  TooManyTables -> 8
+  ApparentSizeTooLarge -> 9
+  DepthLimitReached -> 10
+  Misuse _ -> 11
+  TooLarge -> 12
 
-verify: RawPtr U8 -> I64 -> RawPtr U8 -> I64 -> RawPtr U8 -> I64 -> I64
-verify input len schema schema-len out cap = case load-schema (lent-bytes schema schema-len) of
-  Err _ -> -13
+verify: RawPtr U8 -> I64 -> RawPtr U8 -> I64 -> { status: I64 | status <= 0 }
+verify input len schema schema-len = case load-schema (lent-bytes schema schema-len) of
+  Err _ -> refused 13
   Ok sc -> (case verifier/verify (lent-bytes input len) sc of
     Ok _ -> 0
-    Err e -> code e)
+    Err e -> refused (code e))
 
-foreign export ccall "cfb_verify" verify: RawPtr U8 -> I64 -> RawPtr U8 -> I64 -> RawPtr U8 -> I64 -> I64
+foreign export ccall "cfb_verify" verify: RawPtr U8 -> I64 -> RawPtr U8 -> I64 -> { status: I64 | status <= 0 }
