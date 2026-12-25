@@ -1,16 +1,19 @@
 -- | The builder's bytes, step by step: a port of `mod byte_layouts` in the
 -- Rust runtime's integration tests (google/flatbuffers v26.12.11 at 2dd7856f4,
 -- tests/rust_usage_test/tests/integration_test.rs, Apache-2.0). Each test
--- keeps its Rust name and checks the same bytes after the same calls.
+-- keeps its Rust name and checks the same bytes after the same calls. The last, of a long vector,
+-- is our own.
 
 import data/core (Cons, List, Nil, Option)
-import data/machine (f32-from-bits)
+import data/machine (f32-from-bits, wrapping-sub-i64)
 import flatbuffers/build (
-  Builder, builder-new, builder-with-capacity, create-byte-string, create-string, end-table,
+  Builder, builder-new, builder-with-capacity, create-byte-string, create-string,
+  create-vector-scalars, end-table,
   end-vector, field-slot, finish-minimal, force-defaults, push-bool, push-i16, push-i32,
   push-i8, push-u16, push-u32, push-u64, push-u8, slot-bool, slot-f32, slot-i16, slot-i8,
   slot-offset, slot-struct, slot-u8, start-table, start-vector, unfinished-data
 )
+import flatbuffers/read (read-u32)
 import tests/check (Outcome, bytes-of, expect, expect-bytes, expect-i64, outcome)
 
 export layout-tests
@@ -31,7 +34,23 @@ layout-tests _ = [
   layout15-vtable-with-vector-of-four-int8 (), layout16-table-with-some-elements (),
   layout17-one-unfinished-table-and-one-finished-table (), layout18-a-bunch-of-bools (),
   layout19-three-bools (), layout20-some-floats (), layout21-vtable-defaults (),
-  layout22-root (), layout23-varied-slots-and-root () ]
+  layout22-root (), layout23-varied-slots-and-root (), long-vector () ]
+
+-- | The words 0 to `k - 1`, before `acc`.
+#[decreases(k)]
+words-below: (k: Nat) -> I64 -> List I64 -> List I64
+words-below k last acc =
+  if k == 0 then acc else words-below (k - 1) (wrapping-sub-i64 last 1) (Cons last acc)
+
+-- | A vector of a million scalars. `steps/stage3.sh` runs it on the 2 MiB of stack a Rust thread has.
+long-vector: Unit -> Outcome
+long-vector _ =
+  let (b, _) = create-vector-scalars (new ()) 4 (words-below 1000000 999999 Nil) in
+  let made = unfinished-data b in
+  outcome "a_million_scalars_in_one_vector" [
+    expect-i64 "length" (read-u32 made 0) 1000000,
+    expect-i64 "first" (read-u32 made 4) 0,
+    expect-i64 "last" (read-u32 made 4000000) 999999 ]
 
 fs: I64 -> I64
 fs id = field-slot id

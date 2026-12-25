@@ -287,17 +287,18 @@ used-space: Builder -> I64
 used-space b = wrapping-sub-i64 (capacity b) (head b)
 
 num-written-vtables: Builder -> I64
-num-written-vtables b = count-revs b.bcold.cvtables
+num-written-vtables b = count-revs b.bcold.cvtables 0
 
-count-revs: Revs -> I64
-count-revs xs = case xs of
-  NoRev -> 0
-  Rev _ rest -> wrapping-add-i64 1 (count-revs rest)
+-- The counts carry their sum, so that a list of any length takes one stack frame.
+count-revs: Revs -> I64 -> I64
+count-revs xs n = case xs of
+  NoRev -> n
+  Rev _ rest -> count-revs rest (wrapping-add-i64 n 1)
 
-count: forall a. List a -> I64
-count xs = case xs of
-  Nil -> 0
-  Cons _ rest -> wrapping-add-i64 1 (count rest)
+count: forall a. List a -> I64 -> I64
+count xs n = case xs of
+  Nil -> n
+  Cons _ rest -> count rest (wrapping-add-i64 n 1)
 
 max-size: Unit -> I64
 max-size _ = 2147483648
@@ -680,7 +681,7 @@ find-string b bytes revs = case revs of
 -- | A vector of scalars of `size` bytes each, in order.
 create-vector-scalars: Builder -> I64 -> List I64 -> (Builder, I64)
 create-vector-scalars b0 size xs =
-  let n = count xs in
+  let n = count xs 0 in
   let b1 = start-vector b0 n size size in
   let b2 = push-all-scalars b1 size (reverse xs) in
   end-vector b2 n
@@ -694,7 +695,7 @@ push-all-scalars b size xs = case xs of
 -- vectors), in order.
 create-vector-offsets: Builder -> List I64 -> (Builder, I64)
 create-vector-offsets b0 refs =
-  let n = count refs in
+  let n = count refs 0 in
   let b1 = start-vector b0 n 4 4 in
   let b2 = push-all-offsets b1 (reverse refs) in
   end-vector b2 n
@@ -708,7 +709,7 @@ push-all-offsets b refs = case refs of
 -- `alignment`, in order.
 create-vector-structs: Builder -> I64 -> I64 -> List Bytes -> (Builder, I64)
 create-vector-structs b0 size alignment structs =
-  let n = count structs in
+  let n = count structs 0 in
   let b1 = start-vector b0 n size alignment in
   let b2 = push-all-structs b1 alignment (reverse structs) in
   end-vector b2 n
