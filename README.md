@@ -161,6 +161,9 @@ monster anew. A case passes when both libraries give one verdict, a refusal bein
 kind of fault, and when Google's runtime accepts the new buffer and reads the same monster
 from it as from the first. So buffers go both ways: theirs read here, ours read there.
 
+The judge comes from the project this library was ported from, so agreement shows that the port
+is faithful to it. A mistake the two share would not show.
+
 ```
 run.py fetch         # upstream's source and the judge's crates, once
 run.py conformance
