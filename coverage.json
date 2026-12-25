@@ -1,5 +1,5 @@
 {
- "reference": "the Rust crate flatbuffers 26.12.11, by what it exports, and the Python package flatbuffers 26.12.11 where it has more",
+ "reference": "the Rust crate flatbuffers 26.12.11, by what it exports, and the Python package flatbuffers 26.12.11 where it has more, its FlexBuffers grouped by class",
  "counted_by": "function",
  "claims": [
   "parser/terminates",
