@@ -1,6 +1,6 @@
 {
  "port": "cinch-flatbuffers",
- "ship": ["port.json", "upstream.json", "main.cinch", "bench-i64.cinch", "bench-build.cinch", "bench-nat.cinch", "bench-verify.cinch",
+ "ship": ["port.json", "cinch-flatbuffers.cinch", "conformance", "upstream.json", "main.cinch", "bench-i64.cinch", "bench-build.cinch", "bench-nat.cinch", "bench-verify.cinch",
           "compare.cinch", "steps", "bench", "flatbuffers", "tests", "proofs", "gold",
           "competitors/Cargo.toml", "competitors/Cargo.lock", "competitors/src",
           "routes/crates/Cargo.toml", "routes/crates/Cargo.lock"],
@@ -153,6 +153,7 @@
    }
   }
  },
+ "exports": {"module": "cinch-flatbuffers.cinch", "cases": "conformance/routes"},
  "proofs": {
   "effects/pure-core": {
    "claim": "no export of flatbuffers/read, verify, view, build or error has an effect in its type, and the source of every module they reach, the standard library apart, holds no foreign import, no prim and no axiom. A store into a Bytes, the caller's included, shows in no type, so this says nothing of it",

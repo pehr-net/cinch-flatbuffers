@@ -356,7 +356,9 @@ run.py callgrind                 # where bench-verify's instructions go; `-- ver
 | Path | What |
 | --- | --- |
 | `package.toml`, `CHANGES.md` | The library as a Cinch package (name, version, licence, its four modules), and what each release brought |
-| `flatbuffers/` | The library: `build` (the builder), `read` (the reader), `verify` (the verifier), `error` (what can go wrong) |
+| `flatbuffers/` | The library: `build` (the builder), `read` (the reader), `verify` (the verifier), `schema` (a schema read from a `.bfbs` file), `error` (what can go wrong) |
+| `cinch-flatbuffers.cinch` | `verify` for Rust and Python callers, through cinch-bindings' routes; not built yet |
+| `conformance/routes/` | The buffers and schemas those routes are tried on, and the answer each must give |
 | `tests/` | The ported suite, one module per Rust test group, and `check` (outcomes, comparisons) |
 | `main.cinch` | Runs every test module. At the root, because the module root is the entry file's directory |
 | `gold/` | Buffers the C++ and Python builders wrote, and their schema |

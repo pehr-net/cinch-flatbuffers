@@ -16,4 +16,5 @@ modules = [
   { path = "flatbuffers/build.cinch" },
   { path = "flatbuffers/read.cinch" },
   { path = "flatbuffers/verify.cinch" },
+  { path = "flatbuffers/schema.cinch" },
 ]

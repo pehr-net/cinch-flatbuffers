@@ -1,0 +1,221 @@
+-- | A schema read from FlatBuffers' own binary form, the `.bfbs` file `flatc --binary
+-- --schema` writes, so a program can verify against a schema it is given as bytes.
+--
+-- A `.bfbs` file is itself a FlatBuffer, of the schema reflection/reflection.fbs in
+-- google/flatbuffers v26.12.11 (upstream.json). It is verified here before it is read, like
+-- any buffer from outside. What becomes of each field follows the code `flatc` generates
+-- for its verifiers: a deprecated field is not looked at, and a union's type field is
+-- verified with the union.
+--
+-- Limits: a schema with 64-bit offsets is refused; a union's variants that are not tables
+-- are passed over, as `verify` passes over them. Fields are verified in the file's order,
+-- by name, so of two faults in one table the other runtimes may report the other one.
+
+import data/bool (not)
+import data/core (Cons, Err, List, Nil, None, Ok, Option, Result, Some)
+import data/list (reverse)
+import data/machine (eq-i64, wrapping-add-i64)
+import data/nat as nat
+import data/string (String)
+import flatbuffers/build (field-slot, nat-of)
+import flatbuffers/error (FbError, Misuse)
+import flatbuffers/read (
+  get-bool, get-scalar, get-signed, get-string, has-identifier, ref-pos, root-pos, vector-at, vector-len
+)
+import flatbuffers/verify (
+  EScalar, EString, EStruct, ETable, Elem, FScalar, FString, FStruct, FTable, FUnion, FUnionVector,
+  FVector, Field, FieldType, Schema, TableDef, field, required-field, verify
+)
+
+export load-schema
+
+-- The schema of schemas -----------------------------------------------------------
+--
+-- reflection.fbs's tables, the fields read here and no others. By index: 0 Schema,
+-- 1 Object, 2 Field, 3 Type, 4 Enum, 5 EnumVal.
+reflection: Schema
+reflection = Schema {
+  stables = [
+    TableDef { tname = "Schema", tfields = [
+      required-field "objects" 0 (FVector (ETable 1)),
+      required-field "enums" 1 (FVector (ETable 4)),
+      field "root_table" 4 (FTable 1) ] },
+    TableDef { tname = "Object", tfields = [
+      required-field "name" 0 FString,
+      required-field "fields" 1 (FVector (ETable 2)),
+      field "is_struct" 2 (FScalar 1),
+      field "bytesize" 4 (FScalar 4) ] },
+    TableDef { tname = "Field", tfields = [
+      required-field "name" 0 FString,
+      required-field "type" 1 (FTable 3),
+      field "id" 2 (FScalar 2),
+      field "deprecated" 6 (FScalar 1),
+      field "required" 7 (FScalar 1),
+      field "offset64" 13 (FScalar 1) ] },
+    TableDef { tname = "Type", tfields = [
+      field "base_type" 0 (FScalar 1),
+      field "element" 1 (FScalar 1),
+      field "index" 2 (FScalar 4) ] },
+    TableDef { tname = "Enum", tfields = [
+      required-field "values" 1 (FVector (ETable 5)) ] },
+    TableDef { tname = "EnumVal", tfields = [
+      field "value" 1 (FScalar 8),
+      field "union_type" 3 (FTable 3) ] } ],
+  sroot = 0 }
+
+-- Reading it ----------------------------------------------------------------------
+
+-- | The vectors of the schema's objects and of its enums, by position.
+data Parts = { pobjects: I64, penums: I64 }
+
+-- | What a field's type becomes: nothing to verify, a type to verify, or one this library
+-- cannot.
+data Reading
+  | Skip
+  | Take FieldType
+  | Unsupported
+
+-- | Element `i` of the vector at `v`, or `None` past its end.
+element: Bytes -> I64 -> I64 -> Option I64
+element b v i = if 0 <= i && i < vector-len b v then Some (vector-at b v i) else None
+
+-- | The width of a scalar's `BaseType`, 0 for any other.
+scalar-width: I64 -> I64
+scalar-width t =
+  if t < 1 || 12 < t then 0
+    else if t < 5 then 1
+    else if t < 7 then 2
+    else if t < 9 || eq-i64 t 11 then 4
+    else 8
+
+base-type: Bytes -> I64 -> I64
+base-type b ty = get-scalar b ty (field-slot 0) 1 0
+
+type-index: Bytes -> I64 -> I64
+type-index b ty = get-signed b ty (field-slot 2) 4 (-1)
+
+is-struct: Bytes -> I64 -> Bool
+is-struct b obj = get-bool b obj (field-slot 2) False
+
+-- | The table or struct at index `i` of the objects.
+object-type: Bytes -> Parts -> I64 -> Option Elem
+object-type b ps i = case element b ps.pobjects i of
+  None -> None
+  Some obj ->
+    if is-struct b obj then
+        let n = get-signed b obj (field-slot 4) 4 0 in
+        if 0 < n then Some (EStruct n) else None
+      else Some (ETable (nat-of i))
+
+-- | The variants of the union whose values are at `v`, from the `k`th last on: each one that
+-- is a table, by its discriminant.
+#[decreases(k)]
+variants: Bytes -> Parts -> I64 -> I64 -> (k: Nat) -> List (I64, Nat) -> List (I64, Nat)
+variants b ps v i k acc = if k == 0 then reverse acc else
+  let val = vector-at b v i in
+  let ty = ref-pos b val (field-slot 3) in
+  let more = if eq-i64 ty 0 || not (eq-i64 (base-type b ty) 15) then acc
+    else (case object-type b ps (type-index b ty) of
+      Some (ETable t) -> Cons (get-signed b val (field-slot 1) 8 0, t) acc
+      _ -> acc) in
+  variants b ps v (wrapping-add-i64 i 1) (k - 1) more
+
+-- | The variants of the union that is enum `i`.
+union-of: Bytes -> Parts -> I64 -> Option (List (I64, Nat))
+union-of b ps i = case element b ps.penums i of
+  None -> None
+  Some en ->
+    let v = ref-pos b en (field-slot 1) in
+    Some (variants b ps v 0 (nat-of (vector-len b v)) Nil)
+
+vector-type: Bytes -> Parts -> I64 -> I64 -> Reading
+vector-type b ps el i =
+  let w = scalar-width el in
+  if eq-i64 el 1 then Skip
+    else if 0 < w then Take (FVector (EScalar w))
+    else if eq-i64 el 13 then Take (FVector EString)
+    else if eq-i64 el 15 then (case object-type b ps i of
+      Some e -> Take (FVector e)
+      None -> Unsupported)
+    else if eq-i64 el 16 then (case union-of b ps i of
+      Some alts -> Take (FUnionVector alts)
+      None -> Unsupported)
+    else Unsupported
+
+-- | The type at `ty`. `BaseType` 1 is a union's type field; 13 to 16 are a string, a vector,
+-- an object and a union. An array (17) occurs only inside a struct.
+reading: Bytes -> Parts -> I64 -> Reading
+reading b ps ty =
+  let t = base-type b ty in
+  let i = type-index b ty in
+  let w = scalar-width t in
+  if eq-i64 t 1 then Skip
+    else if 0 < w then Take (FScalar w)
+    else if eq-i64 t 13 then Take FString
+    else if eq-i64 t 14 then vector-type b ps (get-scalar b ty (field-slot 1) 1 0) i
+    else if eq-i64 t 15 then (case object-type b ps i of
+      Some (EStruct n) -> Take (FStruct n)
+      Some (ETable k) -> Take (FTable k)
+      _ -> Unsupported)
+    else if eq-i64 t 16 then (case union-of b ps i of
+      Some alts -> Take (FUnion alts)
+      None -> Unsupported)
+    else Unsupported
+
+name-of: Bytes -> I64 -> String
+name-of b t = case get-string b t (field-slot 0) of
+  Some s -> s
+  None -> ""
+
+-- | The fields at `v`, from the `k`th last on; `None` when one is of no supported type.
+#[decreases(k)]
+fields-from: Bytes -> Parts -> I64 -> I64 -> (k: Nat) -> List Field -> Option (List Field)
+fields-from b ps v i k acc = if k == 0 then Some (reverse acc) else
+  let f = vector-at b v i in
+  let next = wrapping-add-i64 i 1 in
+  if get-bool b f (field-slot 6) False then fields-from b ps v next (k - 1) acc
+    else if get-bool b f (field-slot 13) False then None
+    else case reading b ps (ref-pos b f (field-slot 1)) of
+      Skip -> fields-from b ps v next (k - 1) acc
+      Unsupported -> None
+      Take t ->
+        let made = Field {
+          fname = name-of b f, fid = get-scalar b f (field-slot 2) 2 0, ftype = t,
+          frequired = get-bool b f (field-slot 7) False } in
+        fields-from b ps v next (k - 1) (Cons made acc)
+
+-- | The objects from the `k`th last on. A struct keeps its place, so that an index means the
+-- same object here as in the file, and has no fields: nothing refers to it as a table.
+#[decreases(k)]
+tables-from: Bytes -> Parts -> I64 -> (k: Nat) -> List TableDef -> Option (List TableDef)
+tables-from b ps i k acc = if k == 0 then Some (reverse acc) else
+  let obj = vector-at b ps.pobjects i in
+  let v = ref-pos b obj (field-slot 1) in
+  let fields = if is-struct b obj then Some Nil else fields-from b ps v 0 (nat-of (vector-len b v)) Nil in
+  case fields of
+    None -> None
+    Some fs -> tables-from b ps (wrapping-add-i64 i 1) (k - 1) (Cons (TableDef { tname = name-of b obj, tfields = fs }) acc)
+
+-- | The index of the object at `want`, from the `k`th last on. The file names its root table
+-- by referring to the same object.
+#[decreases(k)]
+index-of: Bytes -> I64 -> I64 -> I64 -> (k: Nat) -> Option Nat
+index-of b v want i k = if k == 0 then None
+  else if eq-i64 (vector-at b v i) want then Some (nat-of i)
+  else index-of b v want (wrapping-add-i64 i 1) (k - 1)
+
+-- | The schema a `.bfbs` file holds, for `verify`; or what is wrong with the file.
+load-schema: Bytes -> Result FbError Schema
+load-schema b =
+  if not (has-identifier b "BFBS" False) then Err (Misuse "not a binary schema")
+    else case verify b reflection of
+      Err e -> Err e
+      Ok _ ->
+        let root = root-pos b in
+        let ps = Parts { pobjects = ref-pos b root (field-slot 0), penums = ref-pos b root (field-slot 1) } in
+        let count = nat-of (vector-len b ps.pobjects) in
+        case index-of b ps.pobjects (ref-pos b root (field-slot 4)) 0 count of
+          None -> Err (Misuse "the binary schema names no root table")
+          Some r -> (case tables-from b ps 0 count Nil of
+            None -> Err (Misuse "the binary schema has a field this library cannot verify")
+            Some ts -> Ok (Schema { stables = ts, sroot = r }))

@@ -1,0 +1,56 @@
+-- | cinch-flatbuffers called from Rust and Python (cinch-ports' docs/callable.md): whether a
+-- buffer from outside is a well-formed FlatBuffer of a schema, through cinch-bindings' rust
+-- and python routes. A thin wrapper over flatbuffers/schema and flatbuffers/verify.
+--
+-- `verify` takes two byte strings the caller lends: the buffer (`input`, `len`) and its
+-- schema in FlatBuffers' own binary form (`schema`, `schema-len`), the `.bfbs` file that
+-- `flatc --binary --schema` writes. The limits are Rust's defaults: 64 tables deep, a million
+-- tables, 2 GiB looked at. It returns `n`:
+--
+-- - `0`: the buffer verifies. The caller may read it with any FlatBuffers library, as long as
+--   nothing writes to it meanwhile;
+-- - `n < 0`: refused, `-n` saying why: 1 a range outside the buffer, 2 an unaligned value,
+--   3 a vtable outside the buffer, 4 a required field missing, 5 a union without its type or
+--   its value, 6 a string that is not UTF-8, 7 a string without its terminating zero, 8 too
+--   many tables, 9 too many bytes looked at, 10 tables nested too deep, 11 or 12 a fault in
+--   this library; 13 the schema is not a `.bfbs` file, is malformed, or has a field this
+--   library cannot verify.
+--
+-- The answer is a status, so nothing is ever written at `out` (`cap`). The pair is there so
+-- that the loader and the macro raise (Python) or return Err (Rust) with the code; a buffer
+-- that verifies gives them an empty byte string.
+
+import data/core (Err, Ok)
+import flatbuffers/error (
+  ApparentSizeTooLarge, DepthLimitReached, FbError, InconsistentUnion, MissingNullTerminator,
+  MissingRequiredField, Misuse, RangeOutOfBounds, SignedOffsetOutOfBounds, TooLarge,
+  TooManyTables, Unaligned, Utf8Error
+)
+import flatbuffers/schema (load-schema)
+import flatbuffers/verify as verifier
+import route/lent (lent-bytes)
+
+-- | What the export returns for each refusal of the buffer.
+code: FbError -> I64
+code e = case e of
+  RangeOutOfBounds _ _ -> -1
+  Unaligned _ _ -> -2
+  SignedOffsetOutOfBounds _ _ -> -3
+  MissingRequiredField _ -> -4
+  InconsistentUnion _ -> -5
+  Utf8Error _ -> -6
+  MissingNullTerminator _ -> -7
+  TooManyTables -> -8
+  ApparentSizeTooLarge -> -9
+  DepthLimitReached -> -10
+  Misuse _ -> -11
+  TooLarge -> -12
+
+verify: RawPtr U8 -> I64 -> RawPtr U8 -> I64 -> RawPtr U8 -> I64 -> I64
+verify input len schema schema-len out cap = case load-schema (lent-bytes schema schema-len) of
+  Err _ -> -13
+  Ok sc -> (case verifier/verify (lent-bytes input len) sc of
+    Ok _ -> 0
+    Err e -> code e)
+
+foreign export ccall "cfb_verify" verify: RawPtr U8 -> I64 -> RawPtr U8 -> I64 -> RawPtr U8 -> I64 -> I64
