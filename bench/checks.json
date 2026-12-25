@@ -1,0 +1,127 @@
+{
+ "read": {
+  "cinch-flatbuffers": {
+   "checks": [
+    "start of each load inside the buffer",
+    "end of each load inside the buffer"
+   ],
+   "read": "flatbuffers/read.cinch and flatbuffers/build.cinch (load-u8, load-u16, load-u32) at 71aead8"
+  },
+  "flatbuffers-rs": {
+   "checks": [
+    "start of each load inside the buffer",
+    "end of each load inside the buffer",
+    "vector indexes",
+    "offsets",
+    "vtable lengths",
+    "vector and string lengths",
+    "alignment",
+    "UTF-8",
+    "string terminators",
+    "required fields",
+    "union type and value together",
+    "depth limit",
+    "table limit",
+    "size limit"
+   ],
+   "read": "flatbuffers 26.12.11, src/verifier.rs, src/get_root.rs, src/vector.rs"
+  },
+  "flatbuffers-py": {
+   "checks": [
+    "start of each load inside the buffer",
+    "end of each load inside the buffer"
+   ],
+   "read": "flatbuffers 23.5.26, python/flatbuffers/table.py, encode.py; Python's documentation of struct.unpack_from"
+  }
+ },
+ "read-verified": {
+  "cinch-flatbuffers": {
+   "checks": [
+    "start of each load inside the buffer",
+    "end of each load inside the buffer",
+    "vector indexes",
+    "offsets",
+    "vtable lengths",
+    "vector and string lengths",
+    "alignment",
+    "UTF-8",
+    "string terminators",
+    "required fields",
+    "union type and value together",
+    "depth limit",
+    "table limit",
+    "size limit"
+   ],
+   "read": "flatbuffers/verify.cinch and flatbuffers/read.cinch at 71aead8, index check in bench/monster-pass.cinch"
+  },
+  "flatbuffers-rs": {
+   "checks": [
+    "start of each load inside the buffer",
+    "end of each load inside the buffer",
+    "vector indexes",
+    "offsets",
+    "vtable lengths",
+    "vector and string lengths",
+    "alignment",
+    "UTF-8",
+    "string terminators",
+    "required fields",
+    "union type and value together",
+    "depth limit",
+    "table limit",
+    "size limit"
+   ],
+   "read": "flatbuffers 26.12.11, src/verifier.rs, src/get_root.rs, src/vector.rs"
+  }
+ },
+ "read-unverified": {
+  "cinch-flatbuffers": {
+   "checks": [
+    "start of each load inside the buffer",
+    "end of each load inside the buffer",
+    "vector indexes"
+   ],
+   "read": "flatbuffers/read.cinch and flatbuffers/build.cinch (load-u8, load-u16, load-u32) at 71aead8, index check in bench/monster-pass.cinch"
+  },
+  "flatbuffers-rs": {
+   "checks": [
+    "start of each load inside the buffer",
+    "vector indexes"
+   ],
+   "read": "flatbuffers 26.12.11, src/endian_scalar.rs, src/primitives.rs, src/vector.rs"
+  },
+  "flatbuffers-py": {
+   "checks": [
+    "start of each load inside the buffer",
+    "end of each load inside the buffer"
+   ],
+   "read": "flatbuffers 23.5.26, python/flatbuffers/table.py, encode.py; Python's documentation of struct.unpack_from"
+  }
+ },
+ "build": {
+  "cinch-flatbuffers": {
+   "checks": [
+    "start and end of each store inside the buffer",
+    "calls in the right order",
+    "size limit on the buffer"
+   ],
+   "read": "flatbuffers/build.cinch at 71aead8"
+  },
+  "flatbuffers-rs": {
+   "checks": [
+    "start and end of each store inside the buffer",
+    "size limit on each write"
+   ],
+   "read": "flatbuffers 26.12.11, src/builder.rs, built without debug assertions"
+  },
+  "flatbuffers-py": {
+   "checks": [
+    "start and end of each store inside the buffer",
+    "calls in the right order",
+    "size limit on the buffer",
+    "number ranges"
+   ],
+   "read": "flatbuffers 23.5.26, python/flatbuffers/builder.py, encode.py; Python's documentation of struct.pack_into"
+  }
+ }
+}

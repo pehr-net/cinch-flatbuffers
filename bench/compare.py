@@ -31,10 +31,11 @@ WARMUP = 1
 # Separate launches of the program are the method's independent unit
 # (portbench/README.md, "Integrity").
 LAUNCHES = 10
-# Which input each library's read trusts: cinch-flatbuffers proves every read in bounds and
-# Google's Rust runtime verifies the buffer whole first (`root::<Monster>`), so both read any
-# buffer safely; Python's package has no verifier, so its read trusts the buffer.
-INPUTS = {"read": {OURS: "verified", "flatbuffers-rs": "verified", "flatbuffers-py": "trusted"}}
+# Which input each library's read trusts. In read-verified both verify the whole buffer first. In
+# read-unverified cinch-flatbuffers still proves every load in bounds, so it reads any buffer safely;
+# Rust's `root_unchecked` and Python's package trust it. checks.json lists what each one checks.
+INPUTS = {"read-verified": {OURS: "verified", "flatbuffers-rs": "verified"},
+          "read-unverified": {OURS: "verified", "flatbuffers-rs": "trusted", "flatbuffers-py": "trusted"}}
 
 
 def implementations():
@@ -46,7 +47,7 @@ def implementations():
         "flatbuffers-rs": {"role": "rust", "package": "flatbuffers", "build": route,
                            "version": record.crate_version(HERE.parent / "routes" / "crates" / "Cargo.lock", "flatbuffers"),
                            "via": "cinch-bindings' crates route, a call per pass or build: "
-                                  "competitors' verified_work (root::<Monster>) and example_monster"},
+                                  "competitors' verified_work (root::<Monster>), work (root_unchecked) and example_monster"},
         "flatbuffers-py": {"role": "python", "package": "flatbuffers", "version": record.dist_version("flatbuffers"),
                            "via": "cinch-bindings' pypi route, call by call: the package's Table and Builder, "
                                   "as flatc --python's code calls them"},
@@ -98,8 +99,9 @@ def main():
             "thread's CPU time as cpu_time, the process's as process_cpu_time",
             port_commit=args.port_commit, host=args.host,
             upstreams=record.upstreams(HERE.parent / "upstream.json"),
-            notes="read: 200,000 passes over the example monster, alternating its plain and size-prefixed "
-                  "buffers, the ones this library's builder wrote; the answer sums the fields read. build: "
+            notes="read-verified: 200,000 passes over the example monster, alternating its plain and size-prefixed "
+                  "buffers, the ones this library's builder wrote, each pass verifying the whole buffer and then "
+                  "reading; the answer sums the fields read. read-unverified: the same passes without the verifier. build: "
                   "20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the "
                   "answer sums their lengths and every byte of one more of each kind.")
     samples, answers = [], {}
@@ -111,14 +113,14 @@ def main():
     wrong = {w: a for w, a in answers.items() if len(a) != 1}
     if wrong:
         sys.exit(f"the launches disagree: {wrong}")
-    print(f"{'workload':9} {'library':18} {'median ms':>10} {'x ' + OURS:>20}  answer")
+    print(f"{'workload':15} {'library':18} {'median ms':>10} {'x ' + OURS:>20}  answer")
     for workload in answers:
         names = dict.fromkeys(s["implementation"] for s in samples if s["case"] == workload)
         medians = {n: statistics.median(s["ns"] / 1e6 for s in samples
                                         if s["case"] == workload and s["implementation"] == n) for n in names}
         for name, ms in medians.items():
             ratio = ms / medians[OURS]
-            print(f"{workload:9} {name:18} {ms:10.2f} {ratio:20.2f}  {next(iter(answers[workload]))}", flush=True)
+            print(f"{workload:15} {name:18} {ms:10.2f} {ratio:20.2f}  {next(iter(answers[workload]))}", flush=True)
     if args.record:
         rounds = 1 + max(s["round"] for s in samples)
         record.write(args.record, ctx, samples, rounds, INPUTS)

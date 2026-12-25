@@ -4,8 +4,9 @@
 -- program calls this library.
 --
 -- Rust: competitors/' plain functions over the `flatbuffers` crate, one call per pass or
--- build. A read is `verified_work`, which checks the buffer whole with the crate's verifier
--- (`root::<Monster>`, or its size-prefixed form) before it reads; a build is
+-- build. A verified read is `verified_work`, which checks the buffer whole with the crate's
+-- verifier (`root::<Monster>`, or its size-prefixed form) before it reads; an unverified one is
+-- `work`, which reads through the crate's `root_unchecked`; a build is
 -- `example_monster`, the crate's builder called as `flatc --rust`'s create functions call it.
 -- Python: the `flatbuffers` package's own `Table` and `Builder`, call by call, as the code
 -- `flatc --python` generates for Monster calls them (competitors/src/lib.rs's PYTHON writes the
@@ -20,10 +21,11 @@ import flatbuffers/build (nat-of)
 import route/held (Held, held-ok, release, with-bytes)
 import route/py (py-bytes, py-len, py-str)
 
-export rs-read, rs-build, py-read, py-build, py-ready
+export rs-read-verified, rs-read-unverified, rs-build, py-read, py-build, py-ready
 
 -- Rust, by the `crates` route.
 foreign import ccall "flatbuffers_competitors::verified_work" rs-verified-work: Held -> I64 -> [IO] I64
+foreign import ccall "flatbuffers_competitors::work" rs-work: Held -> I64 -> [IO] I64
 foreign import ccall "flatbuffers_competitors::example_monster" rs-example-monster: I64 -> [IO] Held
 foreign import ccall "flatbuffers_competitors::byte_len" byte-len: Held -> [IO] I64
 foreign import ccall "flatbuffers_competitors::byte_sum" byte-sum: Held -> [IO] I64
@@ -63,8 +65,19 @@ foreign import ccall "py:sum" py-sum: Held -> [IO] I64
 -- Rust ------------------------------------------------------------------------------
 
 -- | `passes` verified reads, alternating the plain `x` and the size-prefixed `y`.
-rs-read: Bytes -> Bytes -> I64 -> [IO] I64
-rs-read x y passes = with-bytes x (\vx -> with-bytes y (\vy -> rs-passes vx vy 0 0 (nat-of passes)))
+rs-read-verified: Bytes -> Bytes -> I64 -> [IO] I64
+rs-read-verified x y passes = with-bytes x (\vx -> with-bytes y (\vy -> rs-passes vx vy 0 0 (nat-of passes)))
+
+-- | `rs-read-verified`'s passes without the verifier.
+rs-read-unverified: Bytes -> Bytes -> I64 -> [IO] I64
+rs-read-unverified x y passes = with-bytes x (\vx -> with-bytes y (\vy -> rs-unverified-passes vx vy 0 0 (nat-of passes)))
+
+rs-unverified-passes: Held -> Held -> I64 -> I64 -> Nat -> [IO] I64
+rs-unverified-passes a b prefixed acc k =
+  if k == 0 then acc
+    else do
+      r <- rs-work a prefixed
+      rs-unverified-passes b a (if eq-i64 prefixed 0 then 1 else 0) (wrapping-add-i64 acc r) (k - 1)
 
 rs-passes: Held -> Held -> I64 -> I64 -> Nat -> [IO] I64
 rs-passes a b prefixed acc k =

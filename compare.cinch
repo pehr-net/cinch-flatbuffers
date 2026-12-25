@@ -3,19 +3,24 @@
 -- cinch-bindings' `crates` and `pypi` routes the way a Rust or Python program calls this
 -- library (bench/routes). Built on Stage 3 and run by `runner --compare`.
 --
--- Two workloads, each a call per library per round, timed around that one call by portbench's
+-- Three workloads, each a call per library per round, timed around that one call by portbench's
 -- clocks (competitors/src/clocks.rs): the wall clock, the calling thread's CPU time and the
 -- whole process's CPU time, so a library that hands work to other threads shows it. No
 -- library pays process start-up:
 --
---   read   read-passes passes over the example monster, alternating its plain and its
---          size-prefixed buffer (bench/monster-pass), 285 a pass. Every library reads the
---          same two buffers, the ones this library's builder wrote. This library proves each
---          read in bounds and Rust's verifies the buffer whole first (`root::<Monster>`), so
---          both read any input; Python's package has no verifier, so its read trusts it.
---   build  build-count monsters, alternating plain and size-prefixed, each in a new
---          builder, summing their finished lengths; then one more of each, adding every
---          byte of both (tests/read's `example-monster`).
+--   read-verified    read-passes passes over the example monster, alternating its plain and
+--                    its size-prefixed buffer (bench/monster-pass), 285 a pass, each pass
+--                    verifying the whole buffer and then reading: this library's `verify` and
+--                    Rust's `root::<Monster>`, over the same fields. Python's package has no
+--                    verifier, so it is not in this one.
+--   read-unverified  the same passes without the verifier. This library and Python still check
+--                    that each load is inside the buffer; Rust's `root_unchecked` checks less.
+--   build            build-count monsters, alternating plain and size-prefixed, each in a new
+--                    builder, summing their finished lengths; then one more of each, adding
+--                    every byte of both (tests/read's `example-monster`).
+--
+-- Every library reads the same two buffers, the ones this library's builder wrote. What each
+-- one checks is listed in bench/checks.json.
 --
 -- Prints one line per workload, library and round: workload, library, wall ns, thread CPU ns,
 -- process CPU ns, the CPU the call started and ended on, and the answer. The rounds interleave
@@ -26,8 +31,8 @@
 -- Exit status: 0 done; 2 this library's builder failed; 3 the Python runtime could not be
 -- imported. A library that fails prints its answer as the most negative I64.
 
-import bench/monster-pass (spin)
-import bench/routes (py-build, py-read, py-ready, rs-build, rs-read)
+import bench/monster-pass (spin-unverified, spin-verified)
+import bench/routes (py-build, py-read, py-ready, rs-build, rs-read-unverified, rs-read-verified)
 import data/bytes as bytes
 import data/core (Err, Ok)
 import data/string (String)
@@ -84,9 +89,12 @@ cinch-build _ = add-bytes True (add-bytes False (builds False (nat-of build-coun
 
 one: String -> String -> Bytes -> Bytes -> [IO] I64
 one workload name x y =
-  if workload == "read" then
-    (if name == "cinch-flatbuffers" then spin x y False (nat-of read-passes) 0
-      else if name == "flatbuffers-rs" then rs-read x y read-passes
+  if workload == "read-verified" then
+    (if name == "cinch-flatbuffers" then spin-verified x y False (nat-of read-passes) 0
+      else rs-read-verified x y read-passes)
+  else if workload == "read-unverified" then
+    (if name == "cinch-flatbuffers" then spin-unverified x y False (nat-of read-passes) 0
+      else if name == "flatbuffers-rs" then rs-read-unverified x y read-passes
       else py-read x y read-passes)
   else (if name == "cinch-flatbuffers" then cinch-build ()
       else if name == "flatbuffers-rs" then rs-build build-count
@@ -115,7 +123,9 @@ rounds: Nat -> Bytes -> Bytes -> [IO] Int
 rounds k x y =
   if k == 0 then 0
     else do
-      _ <- each "read" x y
+      _ <- timed "read-verified" "cinch-flatbuffers" x y
+      _ <- timed "read-verified" "flatbuffers-rs" x y
+      _ <- each "read-unverified" x y
       _ <- each "build" x y
       rounds (k - 1) x y
 

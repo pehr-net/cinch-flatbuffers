@@ -233,6 +233,23 @@ takes about 122 ms, about 13 times slower than flatbuffers-rs. Preliminary: five
 machine, too few to test whether the differences are chance; flatbuffers-rs took about twice as long
 on it as in the table, so compare the ratios and not the times. A full record on plain Cinch follows.
 
+**The two reads did not check the same things**, in the table or in that first measurement. On every
+pass, flatbuffers-rs verified the whole buffer and then read it. This library only checked that each
+load it made was inside the buffer, and its own verifier was not run. So the read row favours this
+library, and it does not show that this library reads faster. Without its verifier, Rust's read took
+the same time as this library's on the compiler with our patches. What flatbuffers-rs checked and this
+library did not:
+
+- every offset, vtable length, and vector and string length in the message, read or not;
+- alignment, UTF-8, the zero that ends a string, required fields, and that a union has both its type
+  and its value;
+- the limits on depth, on the number of tables, and on the bytes looked at;
+- each vector index, against the vector's length.
+
+The next record times two reads: one where both libraries verify the whole buffer and then read, and
+one where neither does. [bench/checks.json](bench/checks.json) lists what each library checks in each
+case, and where in its source that was read.
+
 Two causes of the slower read are known, by instruction counts (2026-12-24 and 2026-12-25, `--opt 2`,
 not times); whether they are all of it is not:
 
@@ -258,21 +275,26 @@ run.py compare
 
 `--launches N` and `--rounds N` make a shorter trial, whose record stays preliminary.
 
-- **read**: 200,000 passes over the example monster, alternating its plain and size-prefixed
-  buffers, each pass reading hp, mana (its default), a struct field, two vector-of-struct
-  elements and five inventory bytes (`bench/monster-pass.cinch`). Every library reads the
-  same bytes, the ones this library's builder wrote. This library proves every load in
-  bounds, so it reads any input. Rust's read does the same work its generated code does for
-  untrusted input: each pass checks the buffer whole with the crate's verifier
-  (`root::<Monster>`) and then reads, one route call per pass. Python's package has no
-  verifier, so its read trusts the buffer, and the report marks that pairing as not like for
-  like. Python reads through the package's `Table`, as its generated accessors do, one route
-  call per accessor call.
+- **read-verified**: 200,000 passes over the example monster, alternating its plain and
+  size-prefixed buffers. Each pass verifies the whole buffer, then reads hp, mana (its default), a
+  struct field, two vector-of-struct elements and five inventory bytes
+  (`bench/monster-pass.cinch`). This library calls `verify` and Rust `root::<Monster>`, over the
+  same fields, and both check each vector index against the vector's length. Python's package has
+  no verifier, so it is left out.
+- **read-unverified**: the same passes without the verifier. This library still checks that each load
+  starts and ends inside the buffer, which it cannot be asked to leave out, and so does Python. Rust's
+  `root_unchecked` still checks each vector index and where each load starts, but not where every
+  load ends.
+- In both, every library reads the same bytes, the ones this library's builder wrote. Rust makes
+  one route call per pass. Python reads through the package's `Table`, as its generated accessors
+  do, one route call per accessor call.
 - **build**: 20,000 example monsters, alternating plain and size-prefixed, each in a new
   builder, summing their lengths, then every byte of one more of each kind (`example-monster`
   in `tests/read.cinch`; `example_monster` in `competitors/src/lib.rs` and `py-monster` in
   `bench/routes.cinch`, call for call). Rust builds one monster per route call; Python makes
-  every builder call through the route.
+  every builder call through the route. This library and Python also check that the calls come in
+  the right order (no table started inside another); Rust checks that in debug builds only, and
+  this is a release build.
 
 Rust's `Monster`, and Python's sequence of runtime calls, are written by hand as `flatc
 --rust` and `flatc --python` would generate them, since this repository runs no code

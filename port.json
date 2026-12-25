@@ -196,7 +196,9 @@
  "benches": {"compare": {
   "subject": "read and build the FlatBuffers example message, its monster",
   "cases": {
-   "read": "read every field of the example monster, 200,000 times",
+   "read": "read fields of the example monster, 200,000 times",
+   "read-verified": "verify the whole example monster, then read fields of it, 200,000 times",
+   "read-unverified": "read fields of the example monster without verifying it, 200,000 times",
    "build": "build 20,000 example monsters, each in a new builder"
   }
  }}

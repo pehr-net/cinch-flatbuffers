@@ -1,12 +1,12 @@
 //! Google's Rust runtime, the library this repository ports, on cinch-flatbuffers' workloads.
 //!
 //! compare.cinch calls the crate through cinch-bindings' `crates` route (bench/routes.cinch):
-//! the plain functions a Rust program would write around it, [`verified_work`],
+//! the plain functions a Rust program would write around it, [`verified_work`], [`work`],
 //! [`example_monster`], [`byte_len`] and [`byte_sum`]. A verified pass checks the buffer whole
 //! with the crate's verifier (`root::<Monster>`) and then reads, so it reads any input, as
-//! Cinch's reader does by checking every load against the buffer's end. [`read_passes`] reads
-//! unchecked (`root_unchecked`, `Table::get`, the floor a reader without checks reaches), for
-//! the reader bench's `reference` program (src/main.rs).
+//! this library's verified read does. [`work`] reads without the verifier (`root_unchecked`,
+//! `Table::get`): the crate still checks where each load starts and each vector index, and
+//! [`read_passes`] loops over it for the reader bench's `reference` program (src/main.rs).
 //!
 //! The example monster is built as `tests/read.cinch`'s `example-monster` builds it, call for
 //! call, and read as `bench/monster-pass.cinch`'s `work` reads it: hp, mana (absent, so its

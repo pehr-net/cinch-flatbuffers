@@ -1,15 +1,24 @@
 -- | The reader workload on the reader as shipped (flatbuffers/read): one pass over the
 -- example monster reads hp and mana (mana absent, so its default), a struct field, two
 -- vector-of-struct elements and the inventory's five bytes, 285 in all. `bench-i64.cinch`
--- times 2M passes in a process of their own; `compare.cinch` times them beside Google's
--- Rust runtime, which runs the same passes (competitors/src/lib.rs).
+-- times 2M passes in a process of their own.
+--
+-- `compare.cinch` times `spin-unverified` and `spin-verified` beside Google's Rust runtime,
+-- which runs the same passes (competitors/src/lib.rs). Both check each vector index against
+-- the vector's length, as Rust's `Vector::get` does and this library leaves to its caller; the
+-- second verifies the whole buffer before each read, against the fields Rust's verifier visits.
+import data/core (Cons, Err, List, Nil, Ok)
 import flatbuffers/build (field-slot)
 import flatbuffers/read (
   field-pos, get-signed, read-i16, read-u8, ref-pos, root-pos, size-prefixed-root-pos,
-  vector-elem
+  vector-elem, vector-len
+)
+import flatbuffers/verify (
+  EScalar, EString, EStruct, FScalar, FString, FStruct, FUnion, FVector, Schema, TableDef,
+  field, required-field, verify, verify-size-prefixed
 )
 
-export work, spin
+export work, spin, spin-unverified, spin-verified
 
 #[decreases(k)]
 inv-sum: Bytes -> I64 -> I64 -> I64 -> Nat -> I64
@@ -33,3 +42,66 @@ work b prefixed =
 #[decreases(k)]
 spin: Bytes -> Bytes -> Bool -> Nat -> I64 -> I64
 spin x y px k acc = if k == 0 then acc else spin y x (not px) (k - 1) (wrapping-add-i64 acc (work x px))
+
+-- With the vector indexes checked ------------------------------------------------
+
+-- | The position of element `i` of the vector at `p`, elements `size` bytes; when the vector has
+-- no element `i`, -8, where a load of up to 8 bytes gives 0.
+checked-elem: Bytes -> I64 -> I64 -> I64 -> I64
+checked-elem b p size i = if 0 <= i && i < vector-len b p then vector-elem p size i else (-8)
+
+#[decreases(k)]
+checked-sum: Bytes -> I64 -> I64 -> I64 -> Nat -> I64
+checked-sum b p i acc k = if k == 0 then acc else checked-sum b p (wrapping-add-i64 i 1) (wrapping-add-i64 acc (read-u8 b (checked-elem b p 1 i))) (k - 1)
+
+-- | `work`, each vector index checked.
+checked-work: Bytes -> Bool -> I64
+checked-work b prefixed =
+  let m = if prefixed then size-prefixed-root-pos b else root-pos b in
+  let hp = get-signed b m (field-slot 2) 2 100 in
+  let mana = get-signed b m (field-slot 1) 2 150 in
+  let pos = field-pos b m (field-slot 0) in
+  let a = read-i16 b (wrapping-add-i64 pos 26) in
+  let inv = ref-pos b m (field-slot 5) in
+  let t4 = ref-pos b m (field-slot 9) in
+  let t = wrapping-add-i64 (read-i16 b (checked-elem b t4 4 0)) (read-i16 b (checked-elem b t4 4 1)) in
+  wrapping-add-i64 (wrapping-add-i64 hp mana) (wrapping-add-i64 (wrapping-add-i64 a t) (checked-sum b inv 0 0 5))
+
+-- | `spin`'s passes with each vector index checked, the buffers not verified.
+#[decreases(k)]
+spin-unverified: Bytes -> Bytes -> Bool -> Nat -> I64 -> I64
+spin-unverified x y px k acc =
+  if k == 0 then acc else spin-unverified y x (not px) (k - 1) (wrapping-add-i64 acc (checked-work x px))
+
+-- | The fields of Monster that competitors/src/lib.rs's verifier visits, in its order.
+held-fields: Schema
+held-fields = Schema {
+  stables = [TableDef { tname = "Monster", tfields = [
+    field "pos" 0 (FStruct 32),
+    field "mana" 1 (FScalar 2),
+    field "hp" 2 (FScalar 2),
+    required-field "name" 3 FString,
+    field "inventory" 5 (FVector (EScalar 1)),
+    field "color" 6 (FScalar 1),
+    field "test" 8 (FUnion [(1, 0)]),
+    field "test4" 9 (FVector (EStruct 4)),
+    field "testarrayofstring" 10 (FVector EString) ] }],
+  sroot = 0 }
+
+-- | One pass that verifies the whole buffer and then reads; the most negative I64 when it does
+-- not verify.
+verified-work: Schema -> Bytes -> Bool -> I64
+verified-work sc b prefixed =
+  case (if prefixed then verify-size-prefixed b sc else verify b sc) of
+    Ok _ -> checked-work b prefixed
+    Err _ -> wrapping-sub-i64 (wrapping-sub-i64 0 9223372036854775807) 1
+
+#[decreases(k)]
+verified-passes: Schema -> Bytes -> Bytes -> Bool -> Nat -> I64 -> I64
+verified-passes sc x y px k acc =
+  if k == 0 then acc else verified-passes sc y x (not px) (k - 1) (wrapping-add-i64 acc (verified-work sc x px))
+
+-- | `spin-unverified`'s passes, the buffer verified before each. The schema is built once, as a
+-- caller would build it.
+spin-verified: Bytes -> Bytes -> Bool -> Nat -> I64 -> I64
+spin-verified x y px k acc = verified-passes held-fields x y px k acc
