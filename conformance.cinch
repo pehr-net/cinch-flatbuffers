@@ -126,6 +126,9 @@ struct-alignment n = if eq-i64 n 32 then 8 else if eq-i64 n 8 then 4 else 2
 
 -- Building a table anew -----------------------------------------------------------
 
+-- The functions that call each other here state no bound (`#[diverges]`). `verify` has accepted
+-- the buffer, so its tables are at most 64 deep and its vectors end inside it.
+
 -- | A field's value, ready for its table: a scalar and its width, a struct's bytes, or
 -- something already written, by its revloc.
 data Made
@@ -172,6 +175,7 @@ copy-string src b p = case string-at src p of
 
 -- | The first `i` strings or tables of the vector at `v`, each written into `b`, their revlocs
 -- in front of `acc`.
+#[diverges]
 copy-elements: Bytes -> Option (List Field) -> Builder -> I64 -> I64 -> List I64 -> (Builder, List I64)
 copy-elements src table b v i acc =
   if i <= 0 then (b, acc)
@@ -183,6 +187,7 @@ copy-elements src table b v i acc =
         Some fs -> copy-table src fs b at) in
       copy-elements src table b1 v j (Cons r acc)
 
+#[diverges]
 copy-vector: Bytes -> Builder -> I64 -> Elem -> (Builder, I64)
 copy-vector src b v e =
   let n = vector-len src v in
@@ -204,6 +209,7 @@ written made slot acc =
 -- | The fields of the table at `t`, those present: what each holds, written into `b` where it
 -- lies outside the table. A union whose discriminant names no table of the schema is left out
 -- with its discriminant, as the object Google's runtime unpacks leaves it out.
+#[diverges]
 gather: Bytes -> I64 -> List Field -> Builder -> List (I64, Made) -> (Builder, List (I64, Made))
 gather src t fs b acc = case fs of
   Nil -> (b, acc)
@@ -236,6 +242,7 @@ fill b ms = case ms of
     Inline s -> slot-struct b slot s (struct-alignment (bytes/len-i64 s))
     Written r -> slot-offset b slot r) rest
 
+#[diverges]
 copy-table: Bytes -> List Field -> Builder -> I64 -> (Builder, I64)
 copy-table src fs b t =
   let (b1, ms) = gather src t fs b Nil in
@@ -292,6 +299,7 @@ answer req =
 
 -- | Exactly `n` bytes from `f` into `out` from `at`, read as they arrive; False when the input
 -- ends first.
+#[diverges]
 read-exact: File -> Bytes -> I64 -> I64 -> [IO] Bool
 read-exact f out at n =
   if n <= at then True
@@ -306,6 +314,7 @@ read-exact f out at n =
               let _ = copy-bytes out at b 0 m
               read-exact f out (wrapping-add-i64 at m) n
 
+#[diverges]
 serve: File -> File -> [IO] Int
 serve input output = do
   let head = bytes/new 4
