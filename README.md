@@ -4,8 +4,15 @@ A FlatBuffers runtime in Cinch: a builder that writes the
 bytes the reference builders write, and a reader and a verifier driven by a schema given
 as data. It ports the Rust runtime (google/flatbuffers v26.12.11 at 2dd7856f4,
 `rust/flatbuffers/`, Apache-2.0) and its test suite, so whether this library is right is
-answered by the same tests the Rust crate passes. It is one of the Cinch Ports, the first of
-our three Cinch projects (the [Cinch projects page](https://github.com/pehr-net/cinch/blob/pehr/projects/README.md)).
+answered by the same tests the Rust crate passes. It is one of the Cinch Ports
+([cinch-ports](https://github.com/pehr-net/cinch-ports)).
+
+**Status: working, before a first public release.** Reading, building and verifying are built,
+and pass the Rust runtime's own tests and a conformance run judged by Google's Rust runtime
+("Conformance"). Proved, on inputs of any kind: every load the checked reader makes is inside
+the buffer, and reading and verifying always end ("Proofs"). Tested and not proved: that the
+verifier accepts exactly what Rust's does, and that what the builder writes is right. Not here:
+generated accessors, and 64-bit offsets. Building is several times slower than Rust's ("Speed").
 
 **An independent port, owned by Pehr Anderson, in deference to the upstream authors.** It
 is not affiliated with or endorsed by Google, the FlatBuffers project or the Cinch project.
@@ -104,7 +111,7 @@ What is proved, and what is only tested, is port.json's claim for the proof-set 
   monster and a vector of unions with every one-byte mutation of each that verifies, and
   asserts that each is read whole. Proving it would take an
   invariant carried through `verify`'s tail-recursive loop, which the prover cannot state
-  yet (the gap is with the prover session).
+  yet (a gap in the prover).
 - **Refused, as it must be:** the false programs in
   `proofs/false/verify-implies-safe-read/`: a vtable entry read with its bound one word too
   loose, and a table's soffset read before its one check.
@@ -116,7 +123,7 @@ type carrying a proof cannot yet be used from another module (friction 15, Cinch
 0056). With 0056 the view could export them, and a program could open a table once and read
 its own fields under that proof, instead of asking this module to walk the whole buffer. It
 would not by itself make `verify`'s acceptance imply the extents: that is the invariant above. A struct vector's elements are counted, not read: the loop that reads them would
-need `w * c` facts the prover does not take (`len * size`, with the prover session). Each
+need `w * c` facts the prover does not take (`len * size`). Each
 bound is stated where it is used; a refinement alias indexed by `Nat` (`type In4 (n: Nat) =
 { p: Nat | p + 4 <= n }`) checks on 078988572 and could name them once.
 
@@ -187,7 +194,7 @@ through cinch-bindings' `crates` and `pypi` routes (`bench/routes.cinch`, `route
 Each library is timed around one call per workload by portbench's clocks (wall, thread CPU and
 process CPU time, `competitors/src/clocks.rs`), and all must give the same answer. A record
 follows portbench's method `portbench/1` (cinch-ports' portbench/README.md, "Integrity"): 10 launches
-of the program, each of 21 rounds with one warm-up, timed only on chatg while its other builds
+of the program, each of 21 rounds with one warm-up, timed on one VM while its other builds
 are paused:
 
 ```
@@ -257,7 +264,7 @@ than the form that needs patch 0013, on one compiler (dd48b4847); it has not bee
 
 **Preliminary**: every figure from here to the end of this section, none of them reviewed.
 
-Earlier: main `e5cec2255` with the Cinch Patch Series' Stage 3 patches 0001 to 0013, cincha at 8 cores, Python
+Earlier: main `e5cec2255` with the Cinch Patch Series' Stage 3 patches 0001 to 0013, a VM of 8 cores, Python
 3.14; median of 7 rounds after one warm-up, the libraries interleaved:
 
 | workload | cinch-flatbuffers | Rust | Python |
