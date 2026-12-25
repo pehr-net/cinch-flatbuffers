@@ -1,8 +1,9 @@
 {
- "_": "Route cases for cinch-flatbuffers.cinch, run from Rust and Python alike by the kit's exports step (cinch-ports README, m11). The first argument is the buffer, the second its schema; an error is the code the module's header gives. monster_test.bfbs and the two .mon files are google/flatbuffers' own (upstream.json); every .bin file is monsterdata_test.mon with one change, named by the case. The codes for the buffers were worked out by a separate model of the verifier's rules, not by this library.",
+ "_": "Route cases for cinch-flatbuffers.cinch, run from Rust and Python alike by the kit's exports step (cinch-ports README, m11). The first argument is the buffer, the second its schema; an error is the code the module's header gives. monster_test.bfbs and the two .mon files are google/flatbuffers' own (upstream.json); many-small-tables.mon is a million bytes of empty tables (conformance/long_case.py), its answer Google's Rust runtime's; every .bin file is monsterdata_test.mon with one change, named by the case. The codes for the buffers were worked out by a separate model of the verifier's rules, not by this library.",
  "cases": [
   {"name": "verify/cpp-monster", "export": "verify", "args": [{"file": "monsterdata_test.mon"}, {"file": "monster_test.bfbs"}], "accepted": true},
   {"name": "verify/python-monster", "export": "verify", "args": [{"file": "monsterdata_python_wire.mon"}, {"file": "monster_test.bfbs"}], "accepted": true},
+  {"name": "verify/many-small-tables", "export": "verify", "args": [{"file": "many-small-tables.mon"}, {"file": "monster_test.bfbs"}], "accepted": true},
   {"name": "verify/empty", "export": "verify", "args": [{"file": "empty.bin"}, {"file": "monster_test.bfbs"}], "error": 1},
   {"name": "verify/cut-in-half", "export": "verify", "args": [{"file": "cut-in-half.bin"}, {"file": "monster_test.bfbs"}], "error": 1},
   {"name": "verify/root-unaligned", "export": "verify", "args": [{"file": "root-unaligned.bin"}, {"file": "monster_test.bfbs"}], "error": 2},

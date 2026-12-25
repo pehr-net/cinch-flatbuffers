@@ -9,7 +9,8 @@
 //! - `s2-generated`: random monsters written here, every field of the schema among them, half with
 //!   their size in front;
 //! - `s3-damaged`: buffers of the first two kinds with a few bytes changed, or cut short;
-//! - `s4-limits`: one buffer each side of the verifier's limits on depth, tables and size.
+//! - `s4-limits`: one buffer each side of the verifier's limits on depth, tables and size;
+//! - `s5-long`: the route case of 125,000 empty tables, conformance/routes/many-small-tables.mon.
 //!
 //! A case passes when this library gives Google's verdict (accepted, or refused for the same kind
 //! of fault) and, for a buffer both accept, when the monster this library read out of it and
@@ -352,7 +353,9 @@ fn main() -> ExitCode {
         let from = if i % 10 == 0 { r.choice(&gold) } else { r.choice(&generated) }.unwrap();
         Case { name: format!("damaged {i}, from {}", from.name), prefixed: from.prefixed, verdict_only: false, buffer: damaged(&mut r, &from.buffer) }
     }).collect();
-    let sections = [("s1-gold", gold), ("s2-generated", generated), ("s3-damaged", hurt), ("s4-limits", limits())];
+    let long = "conformance/routes/many-small-tables.mon";
+    let long = vec![Case { name: long.into(), prefixed: false, verdict_only: false, buffer: std::fs::read(long).expect(long) }];
+    let sections = [("s1-gold", gold), ("s2-generated", generated), ("s3-damaged", hurt), ("s4-limits", limits()), ("s5-long", long)];
 
     let mut child = Command::new(testee).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("the testee starts");
     let mut t = Testee { input: child.stdin.take().unwrap(), output: child.stdout.take().unwrap() };
