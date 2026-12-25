@@ -18,3 +18,22 @@ modules = [
   { path = "flatbuffers/verify.cinch" },
   { path = "flatbuffers/schema.cinch" },
 ]
+
+# What the kit's `package` step reads for the wheel and the crate (cinch-bindings'
+# project/README.md, "Publishing to PyPI and crates.io"). Cinch's tools ignore this table.
+[publish]
+readme = "docs/package-readme.md"
+notices = ["NOTICE"]
+authors = ["Pehr Anderson"]
+# crates.io takes at most five keywords; PyPI takes them all.
+keywords = ["flatbuffers", "verifier", "validation", "serialization", "cinch"]
+categories = ["encoding"]
+# PyPI's trove classifiers, licence ones excepted: the licence is an SPDX expression.
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Libraries",
+]
+requires-python = ">=3.9"

@@ -1,139 +1,17 @@
 {
- "_": "Route cases for cinch-flatbuffers.cinch (cinch-ports docs/callable.md, a3), for Rust and Python alike: each calls `export` with the bytes of `input` and then `args`, where {\"file\": F} is the bytes of F, the schema, and must succeed with an empty output, or be refused with `error`, the code the export returns negated. monster_test.bfbs and the two .mon files are google/flatbuffers' own (upstream.json); every .bin file is monsterdata_test.mon with one change, named by the case. The codes for the buffers were worked out by a separate model of the verifier's rules, not by this library.",
+ "_": "Route cases for cinch-flatbuffers.cinch, run from Rust and Python alike by the kit's exports step (cinch-ports README, m11). The first argument is the buffer, the second its schema; an error is the code the module's header gives. monster_test.bfbs and the two .mon files are google/flatbuffers' own (upstream.json); every .bin file is monsterdata_test.mon with one change, named by the case. The codes for the buffers were worked out by a separate model of the verifier's rules, not by this library.",
  "cases": [
-  {
-   "name": "cpp-monster",
-   "export": "verify",
-   "input": "monsterdata_test.mon",
-   "args": [
-    {
-     "file": "monster_test.bfbs"
-    }
-   ],
-   "output_len": 0,
-   "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  },
-  {
-   "name": "python-monster",
-   "export": "verify",
-   "input": "monsterdata_python_wire.mon",
-   "args": [
-    {
-     "file": "monster_test.bfbs"
-    }
-   ],
-   "output_len": 0,
-   "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  },
-  {
-   "name": "empty",
-   "export": "verify",
-   "input": "empty.bin",
-   "args": [
-    {
-     "file": "monster_test.bfbs"
-    }
-   ],
-   "error": 1
-  },
-  {
-   "name": "cut-in-half",
-   "export": "verify",
-   "input": "cut-in-half.bin",
-   "args": [
-    {
-     "file": "monster_test.bfbs"
-    }
-   ],
-   "error": 1
-  },
-  {
-   "name": "root-unaligned",
-   "export": "verify",
-   "input": "root-unaligned.bin",
-   "args": [
-    {
-     "file": "monster_test.bfbs"
-    }
-   ],
-   "error": 2
-  },
-  {
-   "name": "vtable-outside",
-   "export": "verify",
-   "input": "vtable-outside.bin",
-   "args": [
-    {
-     "file": "monster_test.bfbs"
-    }
-   ],
-   "error": 3
-  },
-  {
-   "name": "name-missing",
-   "export": "verify",
-   "input": "name-missing.bin",
-   "args": [
-    {
-     "file": "monster_test.bfbs"
-    }
-   ],
-   "error": 4
-  },
-  {
-   "name": "union-without-type",
-   "export": "verify",
-   "input": "union-without-type.bin",
-   "args": [
-    {
-     "file": "monster_test.bfbs"
-    }
-   ],
-   "error": 5
-  },
-  {
-   "name": "name-not-utf8",
-   "export": "verify",
-   "input": "name-not-utf8.bin",
-   "args": [
-    {
-     "file": "monster_test.bfbs"
-    }
-   ],
-   "error": 6
-  },
-  {
-   "name": "name-unterminated",
-   "export": "verify",
-   "input": "name-unterminated.bin",
-   "args": [
-    {
-     "file": "monster_test.bfbs"
-    }
-   ],
-   "error": 7
-  },
-  {
-   "name": "schema-truncated",
-   "export": "verify",
-   "input": "monsterdata_test.mon",
-   "args": [
-    {
-     "file": "schema-truncated.bfbs"
-    }
-   ],
-   "error": 13
-  },
-  {
-   "name": "schema-is-a-monster",
-   "export": "verify",
-   "input": "monsterdata_test.mon",
-   "args": [
-    {
-     "file": "monsterdata_test.mon"
-    }
-   ],
-   "error": 13
-  }
+  {"name": "verify/cpp-monster", "export": "verify", "args": [{"file": "monsterdata_test.mon"}, {"file": "monster_test.bfbs"}], "output_len": 0, "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+  {"name": "verify/python-monster", "export": "verify", "args": [{"file": "monsterdata_python_wire.mon"}, {"file": "monster_test.bfbs"}], "output_len": 0, "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+  {"name": "verify/empty", "export": "verify", "args": [{"file": "empty.bin"}, {"file": "monster_test.bfbs"}], "error": 1},
+  {"name": "verify/cut-in-half", "export": "verify", "args": [{"file": "cut-in-half.bin"}, {"file": "monster_test.bfbs"}], "error": 1},
+  {"name": "verify/root-unaligned", "export": "verify", "args": [{"file": "root-unaligned.bin"}, {"file": "monster_test.bfbs"}], "error": 2},
+  {"name": "verify/vtable-outside", "export": "verify", "args": [{"file": "vtable-outside.bin"}, {"file": "monster_test.bfbs"}], "error": 3},
+  {"name": "verify/name-missing", "export": "verify", "args": [{"file": "name-missing.bin"}, {"file": "monster_test.bfbs"}], "error": 4},
+  {"name": "verify/union-without-type", "export": "verify", "args": [{"file": "union-without-type.bin"}, {"file": "monster_test.bfbs"}], "error": 5},
+  {"name": "verify/name-not-utf8", "export": "verify", "args": [{"file": "name-not-utf8.bin"}, {"file": "monster_test.bfbs"}], "error": 6},
+  {"name": "verify/name-unterminated", "export": "verify", "args": [{"file": "name-unterminated.bin"}, {"file": "monster_test.bfbs"}], "error": 7},
+  {"name": "verify/schema-truncated", "export": "verify", "args": [{"file": "monsterdata_test.mon"}, {"file": "schema-truncated.bfbs"}], "error": 13},
+  {"name": "verify/schema-is-a-monster", "export": "verify", "args": [{"file": "monsterdata_test.mon"}, {"file": "monsterdata_test.mon"}], "error": 13}
  ]
 }
