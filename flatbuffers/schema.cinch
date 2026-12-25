@@ -2,7 +2,7 @@
 -- --schema` writes, so a program can verify against a schema it is given as bytes.
 --
 -- A `.bfbs` file is itself a FlatBuffer, of the schema reflection/reflection.fbs in
--- google/flatbuffers v26.12.11 (upstream.json). It is verified here before it is read, like
+-- google/flatbuffers v26.12.11 at 2dd7856f4 (upstream.json). It is verified here before it is read, like
 -- any buffer from outside. What becomes of each field follows the code `flatc` generates
 -- for its verifiers: a deprecated field is not looked at, and a union's type field is
 -- verified with the union.
