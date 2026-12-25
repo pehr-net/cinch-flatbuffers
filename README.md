@@ -235,6 +235,10 @@ timing yet. The trial (2026-12-25) was of Cinch `dd48b4847` without patches, at 
 | read without the verifier | about 7 times as long |
 | build | about 11 times as long |
 
+Only the first case compares equal checks. Without the verifier, this library still checks where every
+load ends, and Rust does not always. In the build, this library checks that the calls come in the right
+order, and Rust does so in debug builds only. How much of the time that takes is not measured.
+
 Preliminary: one launch of two rounds on a busy machine, too few to test whether the differences are
 chance. A full record follows. The figures under "With patches of ours" are from a compiler with 13
 patches of ours, and are not what plain Cinch gives.
