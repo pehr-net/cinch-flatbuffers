@@ -4,8 +4,16 @@ A FlatBuffers runtime in Cinch: a builder that writes the
 bytes the reference builders write, and a reader and a verifier driven by a schema given
 as data. It ports the Rust runtime (google/flatbuffers v26.12.11 at 2dd7856f4,
 `rust/flatbuffers/`, Apache-2.0) and its test suite, so whether this library is right is
-answered by the same tests the Rust crate passes. It is one of the Cinch Ports, the first of
-our three Cinch projects (the [Cinch projects page](https://github.com/pehr-net/cinch/blob/pehr/projects/README.md)).
+answered by the same tests the Rust crate passes. It is one of the Cinch Ports
+([cinch-ports](https://github.com/pehr-net/cinch-ports)).
+
+**Status: working, before a first public release.** Reading, building and verifying are built,
+and pass the Rust runtime's own tests and a conformance run judged by Google's Rust runtime
+("Conformance"). Proved, on inputs of any kind: every load the checked reader makes is inside
+the buffer, and reading and verifying always end ("What is
+proved, and what is tested"). Tested and not proved: that the
+verifier accepts exactly what Rust's does, and that what the builder writes is right. Not here:
+generated accessors, and 64-bit offsets. Building is several times slower than Rust's ("Speed").
 
 **An independent port, owned by Pehr Anderson, in deference to the upstream authors.** It
 is not affiliated with or endorsed by Google, the FlatBuffers project or the Cinch project.
@@ -33,7 +41,7 @@ which this repository does not take. A table is read and verified through a sche
 | Builder: scalars, structs, strings, shared strings, vectors, tables, vtable sharing, `finish` with identifier and size prefix, `force-defaults` | Written | The Rust suite's 30 byte-layout tests (`tests/layout.cinch`) byte for byte; its 4 vtable-sharing tests (`tests/dedup.cinch`) |
 | Reader: scalars, tables by vtable slot, strings, vectors, root, identifier | Written | The Rust suite's monster check on the C++ and Python gold buffers and on our builder's monster, plain and size-prefixed (`tests/read.cinch`) |
 | Verifier, schema as data: Rust's checks, limits, defaults and error variants | Written | The Rust suite's four verifier tests (every one-byte mutation of the example, too many tables, apparent size, depth) at the same thresholds, the gold buffers, and one test per error kind the Rust tests do not reach (`tests/verify.cinch`) |
-| Round-trip fuzzing with a seeded generator | Next | The Rust suite's `roundtrip_*` groups |
+| Round trips of random monsters, every field of the schema | Written | `conformance.cinch`, judged by Google's Rust runtime ("Conformance") |
 | Vectors of unions in the verifier, for the variants that are tables | Written | The C++ runtime's rules, which Rust does not support: its `union_vector.fbs` tables, unequal and missing vectors, an element outside the buffer (`tests/verify.cinch`) |
 | Fixed-size arrays | Covered by `FStruct` | `flatc` allows one only inside a struct, whose bytes are checked as one |
 | Nested flatbuffers in the verifier | As bytes only, as in Rust | Verify the bytes by themselves before reading them as a buffer |
@@ -104,7 +112,7 @@ What is proved, and what is only tested, is port.json's claim for the proof-set 
   monster and a vector of unions with every one-byte mutation of each that verifies, and
   asserts that each is read whole. Proving it would take an
   invariant carried through `verify`'s tail-recursive loop, which the prover cannot state
-  yet (the gap is with the prover session).
+  yet (a gap in the prover).
 - **Refused, as it must be:** the false programs in
   `proofs/false/verify-implies-safe-read/`: a vtable entry read with its bound one word too
   loose, and a table's soffset read before its one check.
@@ -116,7 +124,7 @@ type carrying a proof cannot yet be used from another module (friction 15, Cinch
 0056). With 0056 the view could export them, and a program could open a table once and read
 its own fields under that proof, instead of asking this module to walk the whole buffer. It
 would not by itself make `verify`'s acceptance imply the extents: that is the invariant above. A struct vector's elements are counted, not read: the loop that reads them would
-need `w * c` facts the prover does not take (`len * size`, with the prover session). Each
+need `w * c` facts the prover does not take (`len * size`). Each
 bound is stated where it is used; a refinement alias indexed by `Nat` (`type In4 (n: Nat) =
 { p: Nat | p + 4 <= n }`) checks on 078988572 and could name them once.
 
@@ -143,6 +151,40 @@ cinch-ports) are not stated yet, and the tally counts them as unchecked: `parser
 `no-fault`, `validator-matches-spec`, `round-trip`, `non-malleable`,
 `single-fetch` and `bounded-resources`, and `effects/bounded-writes`.
 
+## Conformance
+
+FlatBuffers has no conformance runner, so Google's Rust runtime is the judge: the
+`flatbuffers` crate at 26.12.11 with the code `flatc` generated for `monster_test.fbs`,
+upstream's own, read from its source at the pin (`conformance/judge`). It sends each buffer to
+`conformance.cinch`, which verifies it and, when it verifies, reads every field and builds the
+monster anew. A case passes when both libraries give one verdict, a refusal being for the same
+kind of fault, and when Google's runtime accepts the new buffer and reads the same monster
+from it as from the first. So buffers go both ways: theirs read here, ours read there.
+
+```
+run.py fetch         # upstream's source and the judge's crates, once
+run.py conformance
+```
+
+All 22,012 cases pass (2026-12-24, Cinch dd48b4847 with no patch of ours, `--opt 2`;
+`conformance/result.json`):
+
+| Buffers | Cases | Both accept | Both refuse |
+| --- | --- | --- | --- |
+| The monsters upstream keeps, written by its C++, Go and Python runtimes | 4 | 4 | 0 |
+| Random monsters Google's runtime wrote, half with their size in front | 2,000 | 2,000 | 0 |
+| Those with one to three changes, or cut short | 20,000 | 6,083 | 13,917 |
+| Either side of the limits on depth, tables and size | 8 | 5 | 3 |
+
+All ten kinds of refusal occur; each limit's is met by the one buffer past it.
+
+- Every field of `Monster` occurs in the random ones but the deprecated `friendly`, absent and
+  present, with unions, nested tables, shared vtables, NaNs and infinities.
+- What it leaves out: vectors of unions and 64-bit offsets, which Google's Rust runtime does
+  not read either; other schemas; and our own choice of when to leave a default out, since the
+  copy writes each field that was present. The test suite covers that last one and the vectors
+  of unions.
+
 ## Speed
 
 cinch-flatbuffers is timed against the libraries it competes with inside one Cinch process
@@ -153,7 +195,7 @@ through cinch-bindings' `crates` and `pypi` routes (`bench/routes.cinch`, `route
 Each library is timed around one call per workload by portbench's clocks (wall, thread CPU and
 process CPU time, `competitors/src/clocks.rs`), and all must give the same answer. A record
 follows portbench's method `portbench/1` (cinch-ports' portbench/README.md, "Integrity"): 10 launches
-of the program, each of 21 rounds with one warm-up, timed only on chatg while its other builds
+of the program, each of 21 rounds with one warm-up, timed on one VM while its other builds
 are paused:
 
 ```
@@ -216,7 +258,14 @@ Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the 
 Not like for like: in read, Cinch reads verified input and flatbuffers-py trusted.
 <!-- portbench:end -->
 
-Earlier: main `e5cec2255` with the Cinch Patch Series' Stage 3 patches 0001 to 0013, cincha at 8 cores, Python
+The record above was reviewed for its integrity on 2026-12-23. It timed the code before
+0.1.2, on a compiler with patches of ours. The code here builds on plain Cinch, and by
+callgrind executes 7% more instructions to verify, 24% more to read and 21% more to build
+than the form that needs patch 0013, on one compiler (dd48b4847); it has not been timed.
+
+**Preliminary**: every figure from here to the end of this section, none of them reviewed.
+
+Earlier: main `e5cec2255` with the Cinch Patch Series' Stage 3 patches 0001 to 0013, a VM of 8 cores, Python
 3.14; median of 7 rounds after one warm-up, the libraries interleaved:
 
 | workload | cinch-flatbuffers | Rust | Python |
@@ -277,6 +326,7 @@ schema each time. Instruction counts on one machine and one buffer: directional.
   run.py cinch -- check main.cinch # any cinch command, in the shipped tree
   run.py stage3                    # the suite built by Stage 3, at --opt 2
   run.py stage3 -- 0               # the same, unoptimised
+  run.py conformance               # Google's Rust runtime as the judge ("Conformance")
 run.py callgrind                 # where bench-verify's instructions go; `-- verify-rust`, Rust's
   ```
 
@@ -309,7 +359,7 @@ run.py callgrind                 # where bench-verify's instructions go; `-- ver
   `README.md`, "Rules for a compiler patch").
 
   ```
-  run.py fetch          # competitors/' and routes/crates' crates, once, for offline builds
+  run.py fetch          # the crates and upstream's source, once, for offline builds
   run.py bench          # both and the Rust reference, 5 rounds, medians, on the seed (a timing step)
   run.py bench-stage3   # the same, built by Stage 3
   ```
@@ -361,6 +411,7 @@ run.py callgrind                 # where bench-verify's instructions go; `-- ver
 | `conformance/routes/` | The buffers and schemas those routes are tried on, and the answer each must give |
 | `tests/` | The ported suite, one module per Rust test group, and `check` (outcomes, comparisons) |
 | `main.cinch` | Runs every test module. At the root, because the module root is the entry file's directory |
+| `conformance.cinch`, `conformance/` | The program Google's runtime judges, the judge, and the newest result ("Conformance") |
 | `gold/` | Buffers the C++ and Python builders wrote, and their schema |
 | `competitors/` | The Rust `flatbuffers` crate's side of the benches: the functions the `crates` route calls, the reader bench's `reference` program and the verifier's `verify`; built on the VM only |
 | `bench-verify.cinch` | The verifier alone, 200,000 verifications, for `run.py callgrind` |

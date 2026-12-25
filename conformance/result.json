@@ -1,0 +1,40 @@
+{
+ "suite": "Google's Rust runtime, both ways, on google/flatbuffers' Monster",
+ "passed": 22012,
+ "total": 22012,
+ "date": "2026-12-24",
+ "sections": {
+  "s1-gold": {
+   "cases": 4,
+   "failed": 0,
+   "accepted": 4
+  },
+  "s2-generated": {
+   "cases": 2000,
+   "failed": 0,
+   "accepted": 2000
+  },
+  "s3-damaged": {
+   "cases": 20000,
+   "failed": 0,
+   "accepted": 6083
+  },
+  "s4-limits": {
+   "cases": 8,
+   "failed": 0,
+   "accepted": 5
+  }
+ },
+ "refused": {
+  "RangeOutOfBounds": 7449,
+  "Unaligned": 3893,
+  "SignedOffsetOutOfBounds": 445,
+  "MissingRequiredField": 199,
+  "InconsistentUnion": 292,
+  "Utf8Error": 1275,
+  "MissingNullTerminator": 364,
+  "TooManyTables": 1,
+  "ApparentSizeTooLarge": 1,
+  "DepthLimitReached": 1
+ }
+}

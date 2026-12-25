@@ -4,8 +4,16 @@ Copyright 2026 Pehr Anderson
 Licensed under the Apache License, Version 2.0; see LICENSE.
 
 A port of the FlatBuffers Rust runtime (google/flatbuffers v26.12.11, rust/flatbuffers/,
-Apache-2.0, copyright Google Inc.) to Cinch, written in deference to its authors. The
-files in gold/, and conformance/routes/'s monster_test.bfbs and .mon files, are copied from
+Apache-2.0, copyright Google Inc.) to Cinch, written in deference to its authors.
+
+Also read while writing it, from the same release, Apache-2.0, copyright Google Inc.:
+include/flatbuffers/verifier.h, whose checks of vectors of unions the verifier follows, with
+the tables of tests/union_vector/union_vector.fbs in their tests; and flatc's generators
+src/idl_gen_rust.cpp and src/idl_gen_cpp.cpp, for what generated code verifies and how a
+schema is laid out. The conformance step fetches the code flatc generated for
+tests/monster_test.fbs and builds Google's judge with it; it is not copied here.
+
+The files in gold/, and conformance/routes/'s monster_test.bfbs and .mon files, are copied from
 that release unchanged and remain Google's; its .bin files are changed copies. The Cinch
 library is a modified, translated work derived from the Rust runtime. Not affiliated
 with or endorsed by Google, the FlatBuffers project or the Cinch project.

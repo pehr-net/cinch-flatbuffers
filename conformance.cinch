@@ -1,0 +1,342 @@
+-- | The program Google's Rust runtime judges this library by (conformance/judge, `run.py
+-- conformance`). It reads requests from stdin and answers each on stdout, until stdin ends; a
+-- request and an answer are each a little-endian `u32` length and that many bytes.
+--
+-- A request is one byte of flags and a buffer holding a `Monster`: flag 1 says the buffer has
+-- its size in front, flag 2 asks for the verdict alone. An answer is one byte, 0 when the
+-- buffer verifies and otherwise the number of the refusal's kind (`kind-code`), followed, for a
+-- buffer that verifies, by the same monster built anew: every field the schema names is read
+-- through flatbuffers/read and written through flatbuffers/build. The judge reads that buffer
+-- with Google's runtime and compares the two monsters, so a field read wrongly or written
+-- wrongly shows as a difference.
+--
+-- Exit status: 0 the input ended; 1 it ended inside a request; 2 stdout could not be written;
+-- 3 stdin or stdout could not be opened.
+--
+-- Upstream (upstream.json): google/flatbuffers v26.12.11 at 2dd7856f4, tests/monster_test.fbs.
+
+import data/bool (not)
+import data/bytes as bytes
+import data/core (Cons, Err, List, Nil, None, Ok, Option, Result, Some)
+import data/list (reverse)
+import data/machine (eq-i64, wrapping-add-i64, wrapping-i64-to-u64, wrapping-sub-i64)
+import data/path as path
+import data/string (String)
+import effect/file (File)
+import effect/file as file
+import flatbuffers/build (
+  Builder, builder-new, copy-bytes, create-string, create-vector-offsets, create-vector-scalars,
+  create-vector-structs, end-table, field-slot, finish, finish-size-prefixed, finished-data,
+  load-scalar, nat-of, slot-offset, slot-scalar-always, slot-struct, start-table, store-scalar
+)
+import flatbuffers/error (
+  ApparentSizeTooLarge, DepthLimitReached, FbError, InconsistentUnion, MissingNullTerminator,
+  MissingRequiredField, Misuse, RangeOutOfBounds, SignedOffsetOutOfBounds, TooLarge,
+  TooManyTables, Unaligned, Utf8Error
+)
+import flatbuffers/read (
+  field-pos, ref-pos, root-pos, size-prefixed-root-pos, string-at, vector-at, vector-elem, vector-len
+)
+import flatbuffers/verify (
+  EScalar, EString, EStruct, ETable, Elem, FScalar, FString, FStruct, FTable, FUnion, FUnionVector,
+  FVector, Field, FieldType, Schema, TableDef, field, required-field, verify, verify-size-prefixed
+)
+
+-- Monster's schema ----------------------------------------------------------------
+
+-- | Every table a `Monster` can hold, all of their fields but the deprecated one, in the order
+-- the code `flatc` generates verifies them.
+monster: Schema
+monster = Schema {
+  stables = [
+    TableDef { tname = "MyGame.Example.Monster", tfields = [
+      field "pos" 0 (FStruct 32),
+      field "mana" 1 (FScalar 2),
+      field "hp" 2 (FScalar 2),
+      required-field "name" 3 FString,
+      field "inventory" 5 (FVector (EScalar 1)),
+      field "color" 6 (FScalar 1),
+      field "test" 8 (FUnion [(1, 0), (2, 1), (3, 2)]),
+      field "test4" 9 (FVector (EStruct 4)),
+      field "testarrayofstring" 10 (FVector EString),
+      field "testarrayoftables" 11 (FVector (ETable 0)),
+      field "enemy" 12 (FTable 0),
+      field "testnestedflatbuffer" 13 (FVector (EScalar 1)),
+      field "testempty" 14 (FTable 3),
+      field "testbool" 15 (FScalar 1),
+      field "testhashs32_fnv1" 16 (FScalar 4),
+      field "testhashu32_fnv1" 17 (FScalar 4),
+      field "testhashs64_fnv1" 18 (FScalar 8),
+      field "testhashu64_fnv1" 19 (FScalar 8),
+      field "testhashs32_fnv1a" 20 (FScalar 4),
+      field "testhashu32_fnv1a" 21 (FScalar 4),
+      field "testhashs64_fnv1a" 22 (FScalar 8),
+      field "testhashu64_fnv1a" 23 (FScalar 8),
+      field "testarrayofbools" 24 (FVector (EScalar 1)),
+      field "testf" 25 (FScalar 4),
+      field "testf2" 26 (FScalar 4),
+      field "testf3" 27 (FScalar 4),
+      field "testarrayofstring2" 28 (FVector EString),
+      field "testarrayofsortedstruct" 29 (FVector (EStruct 8)),
+      field "flex" 30 (FVector (EScalar 1)),
+      field "test5" 31 (FVector (EStruct 4)),
+      field "vector_of_longs" 32 (FVector (EScalar 8)),
+      field "vector_of_doubles" 33 (FVector (EScalar 8)),
+      field "parent_namespace_test" 34 (FTable 4),
+      field "vector_of_referrables" 35 (FVector (ETable 5)),
+      field "single_weak_reference" 36 (FScalar 8),
+      field "vector_of_weak_references" 37 (FVector (EScalar 8)),
+      field "vector_of_strong_referrables" 38 (FVector (ETable 5)),
+      field "co_owning_reference" 39 (FScalar 8),
+      field "vector_of_co_owning_references" 40 (FVector (EScalar 8)),
+      field "non_owning_reference" 41 (FScalar 8),
+      field "vector_of_non_owning_references" 42 (FVector (EScalar 8)),
+      field "any_unique" 44 (FUnion [(1, 0), (2, 1), (3, 2)]),
+      field "any_ambiguous" 46 (FUnion [(1, 0), (2, 0), (3, 0)]),
+      field "vector_of_enums" 47 (FVector (EScalar 1)),
+      field "signed_enum" 48 (FScalar 1),
+      field "testrequirednestedflatbuffer" 49 (FVector (EScalar 1)),
+      field "scalar_key_sorted_tables" 50 (FVector (ETable 3)),
+      field "native_inline" 51 (FStruct 4),
+      field "long_enum_non_enum_default" 52 (FScalar 8),
+      field "long_enum_normal_default" 53 (FScalar 8),
+      field "nan_default" 54 (FScalar 4),
+      field "inf_default" 55 (FScalar 4),
+      field "positive_inf_default" 56 (FScalar 4),
+      field "infinity_default" 57 (FScalar 4),
+      field "positive_infinity_default" 58 (FScalar 4),
+      field "negative_inf_default" 59 (FScalar 4),
+      field "negative_infinity_default" 60 (FScalar 4),
+      field "double_inf_default" 61 (FScalar 8) ] },
+    TableDef { tname = "MyGame.Example.TestSimpleTableWithEnum", tfields = [
+      field "color" 0 (FScalar 1) ] },
+    TableDef { tname = "MyGame.Example2.Monster", tfields = Nil },
+    TableDef { tname = "MyGame.Example.Stat", tfields = [
+      field "id" 0 FString,
+      field "val" 1 (FScalar 8),
+      field "count" 2 (FScalar 2) ] },
+    TableDef { tname = "MyGame.InParentNamespace", tfields = Nil },
+    TableDef { tname = "MyGame.Example.Referrable", tfields = [
+      field "id" 0 (FScalar 8) ] } ],
+  sroot = 0 }
+
+-- | The alignment of a struct of `n` bytes, for Monster's own: `Vec3`, `Ability` and `Test`.
+struct-alignment: I64 -> I64
+struct-alignment n = if eq-i64 n 32 then 8 else if eq-i64 n 8 then 4 else 2
+
+-- Building a table anew -----------------------------------------------------------
+
+-- The functions that call each other here state no bound (`#[diverges]`). `verify` has accepted
+-- the buffer, so its tables are at most 64 deep and its vectors end inside it.
+
+-- | A field's value, ready for its table: a scalar and its width, a struct's bytes, or
+-- something already written, by its revloc.
+data Made
+  | Scalar I64 I64
+  | Inline Bytes
+  | Written I64
+
+fields-of: List TableDef -> Nat -> List Field
+fields-of ts k = case ts of
+  Nil -> Nil
+  Cons t rest -> if k == 0 then t.tfields else fields-of rest (k - 1)
+
+alternative: I64 -> List (I64, Nat) -> Option Nat
+alternative d alts = case alts of
+  Nil -> None
+  Cons (k, t) rest -> if eq-i64 k d then Some t else alternative d rest
+
+slice: Bytes -> I64 -> I64 -> Bytes
+slice src p n =
+  let out = bytes/new (nat-of n) in
+  let _ = copy-bytes out 0 src p n in
+  out
+
+-- | The `i` elements of `width` bytes that open the vector at `v`, in front of `acc`.
+scalars: Bytes -> I64 -> I64 -> I64 -> List I64 -> List I64
+scalars src v width i acc =
+  if i <= 0 then acc
+    else
+      let j = wrapping-sub-i64 i 1 in
+      scalars src v width j (Cons (load-scalar src (vector-elem v width j) width) acc)
+
+structs: Bytes -> I64 -> I64 -> I64 -> List Bytes -> List Bytes
+structs src v size i acc =
+  if i <= 0 then acc
+    else
+      let j = wrapping-sub-i64 i 1 in
+      structs src v size j (Cons (slice src (vector-elem v size j) size) acc)
+
+-- | The string at `p` written into `b`. The buffer verified, so its strings are UTF-8.
+copy-string: Bytes -> Builder -> I64 -> (Builder, I64)
+copy-string src b p = case string-at src p of
+  Some s -> create-string b s
+  None -> create-string b "a string that is not UTF-8"
+
+-- | The first `i` strings or tables of the vector at `v`, each written into `b`, their revlocs
+-- in front of `acc`.
+#[diverges]
+copy-elements: Bytes -> Option (List Field) -> Builder -> I64 -> I64 -> List I64 -> (Builder, List I64)
+copy-elements src table b v i acc =
+  if i <= 0 then (b, acc)
+    else
+      let j = wrapping-sub-i64 i 1 in
+      let at = vector-at src v j in
+      let (b1, r) = (case table of
+        None -> copy-string src b at
+        Some fs -> copy-table src fs b at) in
+      copy-elements src table b1 v j (Cons r acc)
+
+#[diverges]
+copy-vector: Bytes -> Builder -> I64 -> Elem -> (Builder, I64)
+copy-vector src b v e =
+  let n = vector-len src v in
+  case e of
+    EScalar w -> create-vector-scalars b w (scalars src v w n Nil)
+    EStruct w -> create-vector-structs b w (struct-alignment w) (structs src v w n Nil)
+    EString ->
+      let (b1, rs) = copy-elements src None b v n Nil in
+      create-vector-offsets b1 rs
+    ETable t ->
+      let (b1, rs) = copy-elements src (Some (fields-of monster.stables t)) b v n Nil in
+      create-vector-offsets b1 rs
+
+written: (Builder, I64) -> I64 -> List (I64, Made) -> (Builder, List (I64, Made))
+written made slot acc =
+  let (b, r) = made in
+  (b, Cons (slot, Written r) acc)
+
+-- | The fields of the table at `t`, those present: what each holds, written into `b` where it
+-- lies outside the table. A union whose discriminant names no table of the schema is left out
+-- with its discriminant, as the object Google's runtime unpacks leaves it out.
+#[diverges]
+gather: Bytes -> I64 -> List Field -> Builder -> List (I64, Made) -> (Builder, List (I64, Made))
+gather src t fs b acc = case fs of
+  Nil -> (b, acc)
+  Cons f rest ->
+    let slot = field-slot f.fid in
+    let p = field-pos src t slot in
+    if eq-i64 p 0 then gather src t rest b acc
+      else
+        let (b1, acc1) = (case f.ftype of
+          FScalar w -> (b, Cons (slot, Scalar w (load-scalar src p w)) acc)
+          FStruct n -> (b, Cons (slot, Inline (slice src p n)) acc)
+          FString -> written (copy-string src b (ref-pos src t slot)) slot acc
+          FTable k -> written (copy-table src (fields-of monster.stables k) b (ref-pos src t slot)) slot acc
+          FVector e -> written (copy-vector src b (ref-pos src t slot) e) slot acc
+          FUnion alts ->
+            let ds = field-slot (wrapping-sub-i64 f.fid 1) in
+            let d = load-scalar src (field-pos src t ds) 1 in
+            (case alternative d alts of
+              None -> (b, acc)
+              Some k -> written (copy-table src (fields-of monster.stables k) b (ref-pos src t slot)) slot
+                (Cons (ds, Scalar 1 d) acc))
+          FUnionVector _ -> (b, acc)) in
+        gather src t rest b1 acc1
+
+fill: Builder -> List (I64, Made) -> Builder
+fill b ms = case ms of
+  Nil -> b
+  Cons (slot, m) rest -> fill (case m of
+    Scalar w v -> slot-scalar-always b slot w v
+    Inline s -> slot-struct b slot s (struct-alignment (bytes/len-i64 s))
+    Written r -> slot-offset b slot r) rest
+
+#[diverges]
+copy-table: Bytes -> List Field -> Builder -> I64 -> (Builder, I64)
+copy-table src fs b t =
+  let (b1, ms) = gather src t fs b Nil in
+  let (b2, start) = start-table b1 in
+  end-table (fill b2 (reverse ms)) start
+
+-- | The verified monster in `src`, built anew.
+rebuilt: Bytes -> Bool -> Result FbError Bytes
+rebuilt src prefixed =
+  let at = if prefixed then size-prefixed-root-pos src else root-pos src in
+  let (b, root) = copy-table src (fields-of monster.stables monster.sroot) (builder-new ()) at in
+  finished-data (if prefixed then finish-size-prefixed b root (Some "MONS") else finish b root (Some "MONS"))
+
+-- Answering -----------------------------------------------------------------------
+
+-- | A refusal's number: the judge's `kind` gives Google's the same.
+kind-code: FbError -> I64
+kind-code e = case e of
+  RangeOutOfBounds _ _ -> 1
+  Unaligned _ _ -> 2
+  SignedOffsetOutOfBounds _ _ -> 3
+  MissingRequiredField _ -> 4
+  InconsistentUnion _ -> 5
+  Utf8Error _ -> 6
+  MissingNullTerminator _ -> 7
+  TooManyTables -> 8
+  ApparentSizeTooLarge -> 9
+  DepthLimitReached -> 10
+  Misuse _ -> 11
+  TooLarge -> 12
+
+-- | An answer with its length in front.
+framed: I64 -> Bytes -> Bytes
+framed code body =
+  let n = bytes/len-i64 body in
+  let out = bytes/new (nat-of (wrapping-add-i64 n 5)) in
+  let _ = store-scalar out 0 4 (wrapping-add-i64 n 1) in
+  let _ = store-scalar out 4 1 code in
+  let _ = copy-bytes out 5 body 0 n in
+  out
+
+answer: Bytes -> Bytes
+answer req =
+  let flags = load-scalar req 0 1 in
+  let src = slice req 1 (wrapping-sub-i64 (bytes/len-i64 req) 1) in
+  let prefixed = eq-i64 flags 1 || eq-i64 flags 3 in
+  case (if prefixed then verify-size-prefixed src monster else verify src monster) of
+    Err e -> framed (kind-code e) (bytes/new 0)
+    Ok _ ->
+      if 2 <= flags then framed 0 (bytes/new 0)
+        else case rebuilt src prefixed of
+          Err e -> framed (kind-code e) (bytes/new 0)
+          Ok out -> framed 0 out
+
+-- | Exactly `n` bytes from `f` into `out` from `at`, read as they arrive; False when the input
+-- ends first.
+#[diverges]
+read-exact: File -> Bytes -> I64 -> I64 -> [IO] Bool
+read-exact f out at n =
+  if n <= at then True
+    else do
+      got <- file/read f (wrapping-i64-to-u64 (wrapping-sub-i64 n at))
+      case got of
+        Err _ -> False
+        Ok b ->
+          let m = bytes/len-i64 b in
+          if eq-i64 m 0 then False
+            else do
+              let _ = copy-bytes out at b 0 m
+              read-exact f out (wrapping-add-i64 at m) n
+
+#[diverges]
+serve: File -> File -> [IO] Int
+serve input output = do
+  let head = bytes/new 4
+  more <- read-exact input head 0 4
+  if not more then 0
+    else do
+      let n = load-scalar head 0 4
+      let req = bytes/new (nat-of n)
+      whole <- read-exact input req 0 n
+      if not whole then 1
+        else do
+          wrote <- file/write output (answer req)
+          case wrote of
+            Err _ -> 2
+            Ok _ -> serve input output
+
+main: [IO] Int
+main = do
+  input <- file/open (path/from-string "/dev/stdin")
+  output <- file/open-flags (path/from-string "/dev/stdout") file/open-flag-write 0
+  case input of
+    Err _ -> 3
+    Ok i -> case output of
+      Err _ -> 3
+      Ok o -> serve i o

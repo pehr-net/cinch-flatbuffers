@@ -1,0 +1,18 @@
+# The judge of `run.py conformance` (README, "Conformance"): Google's Rust runtime, with the code
+# flatc generated for monster_test.fbs. That code is Google's own, tests/monster_test at the
+# commit upstream.json pins; steps/conformance.sh copies it into src/monster_test, which git
+# ignores. Built and run on the VM only.
+[package]
+name = "cinch-flatbuffers-judge"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone: not part of any enclosing workspace.
+[workspace]
+
+[dependencies]
+# MIT or Apache-2.0. The random monsters and their damage, from a fixed seed.
+fastrand = "2"
+# Apache-2.0. Google's FlatBuffers runtime for Rust, the version this repository ports.
+flatbuffers = "26"
