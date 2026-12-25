@@ -12,8 +12,8 @@ and pass the Rust runtime's own tests and a conformance run judged by Google's R
 ("Conformance"). Proved, on inputs of any kind: every load the checked reader makes is inside
 the buffer, and reading and verifying always end ("What is
 proved, and what is tested"). Tested and not proved: that the
-verifier accepts exactly what Rust's does, and that what the builder writes is right. Not here:
-generated accessors, and 64-bit offsets. Building is several times slower than Rust's ("Speed").
+verifier accepts exactly what Rust's does, and that what the builder writes is right. Verifying
+can also be called from Rust and Python. Not here: generated accessors, and 64-bit offsets. Building is several times slower than Rust's ("Speed").
 
 **An independent port, owned by Pehr Anderson, in deference to the upstream authors.** It
 is not affiliated with or endorsed by Google, the FlatBuffers project or the Cinch project.
@@ -51,6 +51,29 @@ which this repository does not take. A table is read and verified through a sche
 A schema is a value: each table lists its fields (name, id, type, required), a type is a
 scalar or struct of so many bytes, a string, a table by index, a vector of one of those, or
 a union with its table alternatives. `tests/verify.cinch` writes Monster's schema that way.
+
+## Called from Rust and Python
+
+One export, `verify(buffer, schema)`, checks that a buffer from outside is a well-formed
+FlatBuffer of a schema in FlatBuffers' own binary form, the `.bfbs` file `flatc --binary
+--schema` writes. It returns nothing, or an error whose code says why the buffer was refused;
+[docs/package-readme.md](docs/package-readme.md), what a user of the packages reads, lists the
+codes. The wheel and the crate are built, installed and called by one step, which publishes
+nothing:
+
+```
+run.py exports
+```
+
+It passes its 12 cases from both languages, with one answer and no memory left behind
+(2026-12-25, `conformance/routes/result.json`): two of Google's gold buffers accepted, eight
+damaged ones refused with codes 1 to 7, and two unusable schemas refused with 13.
+
+- Codes 8 to 10, the limits, have no case here; `tests/verify.cinch` meets each limit.
+- The proofs below cover the verifier and not `flatbuffers/schema`, which reads the `.bfbs`
+  file. Give it schemas you trust.
+- The two libraries offer much this package does not: building, reading fields, and accessors
+  generated from a schema.
 
 ## What is proved, and what is tested
 
