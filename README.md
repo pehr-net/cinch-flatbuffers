@@ -10,7 +10,8 @@ answered by the same tests the Rust crate passes. It is one of the Cinch Ports
 **Status: working, before a first public release.** Reading, building and verifying are built,
 and pass the Rust runtime's own tests and a conformance run judged by Google's Rust runtime
 ("Conformance"). Proved, on inputs of any kind: every load the checked reader makes is inside
-the buffer, and reading and verifying always end ("Proofs"). Tested and not proved: that the
+the buffer, and reading and verifying always end ("What is
+proved, and what is tested"). Tested and not proved: that the
 verifier accepts exactly what Rust's does, and that what the builder writes is right. Not here:
 generated accessors, and 64-bit offsets. Building is several times slower than Rust's ("Speed").
 
