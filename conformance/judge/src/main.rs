@@ -2,7 +2,8 @@
 //!
 //! `judge TESTEE TESTS RESULT DATE` runs TESTEE (conformance.cinch, built) once, sends it buffers
 //! holding a `Monster`, and writes RESULT (`conformance/result.json`). TESTS is google/flatbuffers'
-//! `tests` directory. The buffers:
+//! `tests` directory. RESULT names $PORT_COMMIT, where it is set, as the code the cases ran on.
+//! The buffers:
 //!
 //! - `s1-gold`: the monsters upstream keeps, written by its C++, Go and Python runtimes;
 //! - `s2-generated`: random monsters written here, every field of the schema among them, half with
@@ -393,8 +394,10 @@ fn main() -> ExitCode {
         println!("{name}: {}", seen.get(&(k as u8)).copied().unwrap_or(0));
     }
     sound &= seen.len() == KINDS.len() && left.success();
+    let commit = std::env::var("PORT_COMMIT").ok().filter(|c| !c.is_empty())
+        .map_or(String::new(), |c| format!(" \"port_commit\": \"{c}\",\n"));
     std::fs::write(result, format!(
-        "{{\n \"suite\": \"Google's Rust runtime, both ways, on google/flatbuffers' Monster\",\n \"passed\": {},\n \"total\": {total},\n \"date\": \"{date}\",\n \"sections\": {{\n{}\n }}\n}}\n",
+        "{{\n \"suite\": \"Google's Rust runtime, both ways, on google/flatbuffers' Monster\",\n \"passed\": {},\n \"total\": {total},\n \"date\": \"{date}\",\n{commit} \"sections\": {{\n{}\n }}\n}}\n",
         total - failed, lines.join(",\n"))).expect("the result is written");
     if !sound { println!("the cases are one-sided, or the testee did not end well (exit {left})") }
     if failed == 0 && sound { ExitCode::SUCCESS } else { ExitCode::from(1) }
