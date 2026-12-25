@@ -13,7 +13,8 @@ and pass the Rust runtime's own tests and a conformance run judged by Google's R
 the buffer, and reading and verifying always end ("What is
 proved, and what is tested"). Tested and not proved: that the
 verifier accepts exactly what Rust's does, and that what the builder writes is right. Verifying
-can also be called from Rust and Python. Not here: generated accessors, and 64-bit offsets. Building is several times slower than Rust's ("Speed").
+can also be called from Rust and Python. Not here: generated accessors, and 64-bit offsets. Building is more than ten times slower
+than Rust's ("Speed").
 
 **An independent port, owned by Pehr Anderson, in deference to the upstream authors.** It
 is not affiliated with or endorsed by Google, the FlatBuffers project or the Cinch project.
@@ -213,8 +214,16 @@ All ten kinds of refusal occur; each limit's is met by the one buffer past it.
 
 ## Speed
 
+**The chart and table below are not what plain Cinch gives today.** They are from a compiler with
+13 patches of ours. On plain Cinch (`dd48b4847`) a first measurement gives about 30 ms for the
+read, where the table says 2.4 ms: about 1.4 times faster than flatbuffers-rs, not 10. The build
+takes about 122 ms, about 13 times slower than flatbuffers-rs. Preliminary: five launches on a busy
+machine, too few to test whether the differences are chance; flatbuffers-rs took about twice as long
+on it as in the table, so compare the ratios and not the times. The cause of the slower read is not
+known yet, and a full record on plain Cinch follows.
+
 cinch-flatbuffers is timed against the libraries it competes with inside one Cinch process
-(`compare.cinch`, built on the patched Stage 3 at `--opt 2`): Google's Rust
+(`compare.cinch`, built on Stage 3 at `--opt 2`): Google's Rust
 runtime, the library it ports, and Google's Python runtime, through CPython embedded in the
 same process. The program calls both the way a Rust or Python program calls this library,
 through cinch-bindings' `crates` and `pypi` routes (`bench/routes.cinch`, `routes/crates`).
@@ -287,7 +296,8 @@ Not like for like: in read, Cinch reads verified input and flatbuffers-py truste
 The record above was reviewed for its integrity on 2026-12-23. It timed the code before
 0.1.2, on a compiler with patches of ours. The code here builds on plain Cinch, and by
 callgrind executes 7% more instructions to verify, 24% more to read and 21% more to build
-than the form that needs patch 0013, on one compiler (dd48b4847); it has not been timed.
+than the form that needs patch 0013, on one compiler (dd48b4847); its first timing is at the top
+of this section.
 
 **Preliminary**: every figure from here to the end of this section, none of them reviewed.
 
@@ -317,8 +327,8 @@ still holds (the Cinch Patch Series' `stage3/0015`), and with that fixed the ret
 still there until Stage 3 moves a last use rather than copying it. Against Rust's
 unchecked read (`--bench`'s `reference`, and the 2026-12-23T1533 record's shim), what is left
 of the read gap is bounds checking: every load is
-proved in bounds by a branch. Rust's read of untrusted input, its verifier then the reads,
-takes about ten times as long as this library's (Rust built with fat LTO in one codegen unit), since the verifier walks the whole
+proved in bounds by a branch. On the patched compiler, Rust's read of untrusted input, its
+verifier then the reads, takes about ten times as long as this library's (Rust built with fat LTO in one codegen unit), since the verifier walks the whole
 buffer each pass; that figure also carries one route call per pass.
 
 The verifier allocates once per table it enters, not once per field: its walk passes the
