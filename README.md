@@ -38,7 +38,7 @@ which this repository does not take. A table is read and verified through a sche
 | Fixed-size arrays | Covered by `FStruct` | `flatc` allows one only inside a struct, whose bytes are checked as one |
 | Nested flatbuffers in the verifier | As bytes only, as in Rust | Verify the bytes by themselves before reading them as a buffer |
 
-51 tests, all passing on the VM at `--opt-level` 0 and 2.
+56 tests, all passing at `--opt-level` 0 and 2 on Cinch dd48b4847.
 
 A schema is a value: each table lists its fields (name, id, type, required), a type is a
 scalar or struct of so many bytes, a string, a table by index, a vector of one of those, or
@@ -46,10 +46,9 @@ a union with its table alternatives. `tests/verify.cinch` writes Monster's schem
 
 ## What is proved, and what is tested
 
-The 51 tests check behaviour on the inputs they run. On top of them, the checker proves 16
+The 56 tests check behaviour on the inputs they run. On top of them, the checker proves 16
 laws about the builder's and the reader's arithmetic for every 64-bit input their
-hypotheses allow (`proof` blocks at the end of `flatbuffers/build.cinch` and
-`flatbuffers/read.cinch`, checked by `bv_decide` on every build). A proof runs nothing, so
+hypotheses allow (`proof` blocks at the end of `flatbuffers/build.cinch`, checked by `bv_decide` on every build). A proof runs nothing, so
 it costs no speed. The functions the laws name are the ones the code calls, not copies.
 
 | Law | What it guarantees |
@@ -283,10 +282,9 @@ run.py callgrind                 # where bench-verify's instructions go; `-- ver
 
 - **The code compiles on both compilers**, the Rust seed (`test`) and Stage 3
   (`stage3`). A form one of them refuses waits until a patch to each compiler admits it
-  (the Cinch Patch Series' `README.md`, "Rules for a compiler patch"). The `u32` load's
-  `I64` bound needs the series' 0013 on each (its `compiler/` and `stage3/` patches), so a
-  runner's `CINCH` must be the seed with the series' compiler patches: the pinned, unpatched
-  seed refuses it until those land.
+  (the Cinch Patch Series' `README.md`, "Rules for a compiler patch"). Stage 3 needs
+  none of the series' patches from upstream dd48b4847 on. The `test` step's seed carries the
+  series' `compiler/` patches, as the runner builds it; the unpatched seed is not tested.
 - **A port is measured against the libraries it competes with, Python's and Rust's, on Stage 3,
   and each side calls the others directly** (Pehr, 2026-12-22). Stage 3 is the compiler
   users install; the Python and Rust libraries are what a user would otherwise choose. One
