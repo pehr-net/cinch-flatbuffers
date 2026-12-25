@@ -231,8 +231,15 @@ All ten kinds of refusal occur; each limit's is met by the one buffer past it.
 read, where the table says 2.4 ms: about 1.4 times faster than flatbuffers-rs, not 10. The build
 takes about 122 ms, about 13 times slower than flatbuffers-rs. Preliminary: five launches on a busy
 machine, too few to test whether the differences are chance; flatbuffers-rs took about twice as long
-on it as in the table, so compare the ratios and not the times. The cause of the slower read is not
-known yet, and a full record on plain Cinch follows.
+on it as in the table, so compare the ratios and not the times. A full record on plain Cinch follows.
+
+Two causes of the slower read are known, by instruction counts (2026-12-24 and 2026-12-25, `--opt 2`,
+not times); whether they are all of it is not:
+
+- Plain Cinch calls a function for each scalar operation. The read takes 1,470 instructions a pass,
+  and 735 when those operations are compiled in place, as in the table's compiler.
+- `load-u32` takes its bound through `Nat` since 2026-12-24, after the table was made, so that it
+  needs no patch of ours. The form before it took 19% fewer instructions for the read.
 
 cinch-flatbuffers is timed against the libraries it competes with inside one Cinch process
 (`compare.cinch`, built on Stage 3 at `--opt 2`): Google's Rust
