@@ -179,18 +179,26 @@ name-of b t = case get-string b t (field-slot 0) of
   Some s -> s
   None -> ""
 
--- | The fields at `v`, from the `k`th last on; `None` when one is of no supported type.
+-- | The fields at `v`, from the `k`th last on; `None` when one is of no supported type. What
+-- becomes of a field is `with-field`'s, so that one last call serves all and the loop keeps no
+-- stack for each field.
 #[decreases(k)]
 fields-from: Bytes -> Parts -> I64 -> I64 -> (k: Nat) -> List Field -> Option (List Field)
 fields-from b ps v i k acc = if k == 0 then Some (reverse acc) else
-  let f = vector-at b v i in
-  let next = wrapping-add-i64 i 1 in
-  if get-bool b f (field-slot 6) False then fields-from b ps v next (k - 1) acc
+  case with-field b ps (vector-at b v i) acc of
+    None -> None
+    Some more -> fields-from b ps v (wrapping-add-i64 i 1) (k - 1) more
+
+-- | `acc` with the field at `f`, unless it is one nothing verifies; `None` when its type is not
+-- supported.
+with-field: Bytes -> Parts -> I64 -> List Field -> Option (List Field)
+with-field b ps f acc =
+  if get-bool b f (field-slot 6) False then Some acc
     else if get-bool b f (field-slot 13) False then None
     else case reading b ps (ref-pos b f (field-slot 1)) of
-      Skip -> fields-from b ps v next (k - 1) acc
+      Skip -> Some acc
       Unsupported -> None
-      Take t -> fields-from b ps v next (k - 1) (Cons (field-of b f t) acc)
+      Take t -> Some (Cons (field-of b f t) acc)
 
 -- | The field at `f`, of type `t`.
 field-of: Bytes -> I64 -> FieldType -> Field
@@ -198,17 +206,29 @@ field-of b f t = Field {
   fname = name-of b f, fid = get-scalar b f (field-slot 2) 2 0, ftype = t,
   frequired = get-bool b f (field-slot 7) False }
 
--- | The objects from the `k`th last on. A struct keeps its place, so that an index means the
--- same object here as in the file, and has no fields: nothing refers to it as a table.
+-- | The fields of the object at `obj`, none for a struct.
+fields-of: Bytes -> Parts -> I64 -> Option (List Field)
+fields-of b ps obj =
+  if is-struct b obj then Some Nil else
+    let v = ref-pos b obj (field-slot 1) in
+    fields-from b ps v 0 (nat-of (vector-len b v)) Nil
+
+-- | The objects from the `k`th last on. `with-table` works out what each adds, so that the loop
+-- keeps no stack for each object.
 #[decreases(k)]
 tables-from: Bytes -> Parts -> I64 -> (k: Nat) -> List TableDef -> Option (List TableDef)
 tables-from b ps i k acc = if k == 0 then Some (reverse acc) else
-  let obj = vector-at b ps.pobjects i in
-  let v = ref-pos b obj (field-slot 1) in
-  let fields = if is-struct b obj then Some Nil else fields-from b ps v 0 (nat-of (vector-len b v)) Nil in
-  case fields of
+  case with-table b ps (vector-at b ps.pobjects i) acc of
     None -> None
-    Some fs -> tables-from b ps (wrapping-add-i64 i 1) (k - 1) (Cons (TableDef { tname = name-of b obj, tfields = fs }) acc)
+    Some more -> tables-from b ps (wrapping-add-i64 i 1) (k - 1) more
+
+-- | `acc` with the object at `obj`; `None` when it has a field of no supported type. A struct keeps
+-- its place, so that an index means the same object here as in the file, and has no fields: nothing
+-- refers to it as a table.
+with-table: Bytes -> Parts -> I64 -> List TableDef -> Option (List TableDef)
+with-table b ps obj acc = case fields-of b ps obj of
+  None -> None
+  Some fs -> Some (Cons (TableDef { tname = name-of b obj, tfields = fs }) acc)
 
 -- | The index of the object at `want`, from the `k`th last on. The file names its root table
 -- by referring to the same object.

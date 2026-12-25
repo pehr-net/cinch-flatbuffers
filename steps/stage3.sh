@@ -7,4 +7,4 @@ rm -f "$out/main"
 CINCH_SHARED_CACHE="$CINCH_STAGE3_CACHE" "$CINCH_PROJECT" --stage "$CINCH_STAGE3" --root . \
   --out "$out" --opt "${1:-2}" main.cinch 2>&1 | tail -3
 [ -x "$out/main" ] || { echo "main.cinch: build failed"; exit 1; }
-(ulimit -s 2048; "$out/main")
+CINCH_STACK_SIZE=2M "$out/main"
