@@ -42,8 +42,14 @@ Then read the buffer with any FlatBuffers library, and let nothing write to it m
 
 Limits: a nested FlatBuffer is checked as plain bytes, a union's variant that is not a table is
 not looked at, and a schema with 64-bit offsets is refused. The schema is read again at every
-call, and both byte strings are copied. Use only schemas you trust: a hostile one can
-make a check slow.
+call, and both byte strings are copied.
+
+**Take schemas only from a source you trust.** A hostile one can make a check slow, and one of about
+10 KB can make it use about 2 GB of memory, by referring to one long name many times.
+
+**A small buffer can make a check slow even with a schema you trust.** It can refer to one string or
+table many times, and each visit is checked again: tens of KB can ask for up to 2 GiB of checking.
+That is the default limit of Google's Rust library too, and this package offers no way to lower it.
 
 What is proved of the library, and what is only tested, is in the repository's README and its
 `port.json`. This is a pre-release. Apache-2.0; derived from Google's FlatBuffers runtime for

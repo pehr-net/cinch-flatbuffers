@@ -88,10 +88,21 @@ fields, and a schema whose 125,000 fields name one union of 125,000 variants.
 
 - Codes 8 to 10, the limits, have no case here; `tests/verify.cinch` meets each limit.
 - The proofs below cover the verifier and not `flatbuffers/schema`, which reads the `.bfbs`
-  file. Give it schemas you trust: a hostile schema can cost time. A table and a union's variant are
-  found by walking a list, so a schema of a megabyte can make each step of a check a long one
-  (from the source, not measured). That it does not use up the stack or the memory is tested on
-  the three long cases above, on a 2 MiB stack, and not proved.
+  file. **Take schemas only from a source you trust: a hostile one can cost time and memory**, and
+  the schema is loaded again at every call. Both costs below are worked out from the source, not
+  measured.
+  - Time: a table and a union's variant are found by walking a list, so a schema of a megabyte can
+    make each step of a check a long one.
+  - Memory: a `.bfbs` file can refer to one object, field or name many times, and the loader copies a
+    name at every visit and keeps the copy. A file of about 10 KB, with 900 references to one object
+    whose 500 fields share one 4 KB name, keeps about 1.8 GB. The verifier's limits, which the schema
+    must pass first, stop it at about 2 GiB.
+  - The three long cases above ran on a 2 MiB stack without using it up. That is a test, not a proof,
+    and none of them shares a name this way.
+- **A small buffer can cost time even with a schema you trust.** It can refer to one string or table
+  many times, and each visit is checked again. Where the schema nests vectors, tens of KB can ask for
+  2 GiB of checking, the default limit here and in Google's Rust library. The packages offer no way
+  to lower it. From Cinch, `verify-with` takes the limits.
 - The two libraries offer much this package does not: building, reading fields, and accessors
   generated from a schema.
 
