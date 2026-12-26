@@ -57,11 +57,11 @@ up to 4 GiB of memory. 0.1.2 checks the string's length first, and one that does
 
 **Fault in v0.1.2 and on `main`: `verify-walk` can run out of stack on a long string.** A program
 built by Stage 3 stops with `cinch: exhausted: stack` when `verify-walk`, in `flatbuffers/view`,
-reads a string of 4,000,000 bytes on a 2 MiB stack. Shorter strings may fail too: with the loop
-written slightly differently, it stopped at 16,000 bytes on 2 MiB, 64,000 on 8 MiB and 8,192,000 on
-1 GiB, the default for a Cinch program. A vector of bytes is read by the same loop. For input that
-may hold either, call `verify` and read with `flatbuffers/read`; `verify` passed at 32,768,000 bytes
-on 2 MiB. Rust and Python programs don't reach `verify-walk`.
+reads one that is too long for its stack. For strings over 8,000 bytes on a 2 MiB stack, or over 4
+million on the default of 1 GiB, use `verify`, then the accessors of `flatbuffers/read`. Its byte
+loop passed at 8,000 bytes and stopped at 16,000 on 2 MiB; on the default, a near copy of it passed
+at 4,096,000 and stopped at 8,192,000. Vectors of bytes go through the same loop and weren't tried.
+`verify` passed at 32,768,000 bytes on 2 MiB. Rust and Python programs don't reach `verify-walk`.
 
 A schema is a value: each table lists its fields (name, id, type, required), a type is a
 scalar or struct of so many bytes, a string, a table by index, a vector of one of those, or
