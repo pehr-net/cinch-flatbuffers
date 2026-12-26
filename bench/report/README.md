@@ -6,7 +6,9 @@
 
 Every bench record in [bench/results/](../results/), newest first, rendered by portbench render.py (its README says what a record holds and how these figures are computed). A figure is quoted with its machine and compiler, and between implementations only within one run.
 
-## cinch-flatbuffers against flatbuffers-rs: from 10x faster (read) to 11x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1650-chatg
+**The read comparison is withdrawn: only Rust checked the whole buffer in it. A new one, with equal checks, is coming.** The records still hold its times; this report leaves them out.
+
+## cinch-flatbuffers is 11x slower than flatbuffers-rs (time per call, lower is faster): build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1650-chatg
 
 Cinch was built here with patches of ours that Cinch does not have yet, so a program you build with Cinch's own `cinch build` may be slower than these figures. Patch 0011 reaches a program only through our driver, `cinch-project`, whichever compiler has it.
 
@@ -21,39 +23,30 @@ Reference: `flatbuffers/compare/2026-12-23T1650-chatg`.
 - Upstream: flatbuffers v26.12.11 `2dd7856f4`
 - Launches: 10, each 20 rounds measured after 1 warm-up, the implementations interleaved within each round; every interval is over the launches; clock: portbench's clocks (clocks.rs) around one call: CLOCK_MONOTONIC as real_time, the calling thread's CPU time as cpu_time, the process's as process_cpu_time
 - Run: steal 0.01% of the machine's CPU time; other work kept 0.03 CPUs busy on average; process CPU time over wall time cinch-flatbuffers 1.00, flatbuffers-rs 1.00, flatbuffers-py 1.00
-- Notes: read: 200,000 passes over the example monster, alternating its plain and size-prefixed buffers, the ones this library's builder wrote; the answer sums the fields read. build: 20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the answer sums their lengths and every byte of one more of each kind.
+- Notes: build: 20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the answer sums their lengths and every byte of one more of each kind.
 - Record: [2026-12-23T1650-chatg.json](../results/2026-12-23T1650-chatg.json)
 
-![cinch-flatbuffers against flatbuffers-rs: from 10x faster (read) to 11x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1650-chatg](./2026-12-23T1650-chatg.svg)
+![cinch-flatbuffers is 11x slower than flatbuffers-rs (time per call, lower is faster): build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1650-chatg](./2026-12-23T1650-chatg.svg)
 
 Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
-**read and build the FlatBuffers example message, its monster, `flatbuffers/compare/2026-12-23T1650-chatg`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than flatbuffers-rs in 1 of 2 cases and slower in 1; faster than flatbuffers-py in 2 of 2 cases. A time is the median of 10 launches' medians, each over 20 rounds; a ratio is each launch's median of its rounds paired, then the median over launches, and below 1 Cinch is faster.
+**build the FlatBuffers example message, its monster, `flatbuffers/compare/2026-12-23T1650-chatg`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than flatbuffers-rs in 0 of 1 cases and slower in 1; faster than flatbuffers-py in 1 of 1 cases. A time is the median of 10 launches' medians, each over 20 rounds; a ratio is each launch's median of its rounds paired, then the median over launches, and below 1 Cinch is faster.
 
 | case: what it times | cinch-flatbuffers, ms per call | flatbuffers-rs, ms per call | Cinch / flatbuffers-rs, time ratio, below 1 = Cinch faster | flatbuffers-py, ms per call | Cinch / flatbuffers-py, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|
-| read fields of the example monster, 200,000 times (read) | 2.38 | 24.6 | 0.0962 | 1984 | 0.00119 |
 | build 20,000 example monsters, each in a new builder (build) | 59.8 | 5.25 | 11.4 | 1125 | 0.0532 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
-Not like for like: in build, flatbuffers-py checks number ranges, which Cinch does not; in build, flatbuffers-rs checks size limit on each write, which Cinch does not, and Cinch checks calls in the right order and size limit on the buffer, which flatbuffers-rs does not; in read, flatbuffers-rs checks vector indexes and offsets and vtable lengths and vector and string lengths and alignment and UTF-8 and string terminators and required fields and union type and value together and depth limit and table limit and size limit, which Cinch does not.
+Not like for like: in build, flatbuffers-py checks number ranges, which Cinch does not; in build, flatbuffers-rs checks size limit on each write, which Cinch does not, and Cinch checks calls in the right order and size limit on the buffer, which flatbuffers-rs does not.
 
 What each checks of its input:
 
-- `read`, cinch-flatbuffers: start of each load inside the buffer, end of each load inside the buffer (read in the source, flatbuffers/read.cinch and flatbuffers/build.cinch (load-u8, load-u16, load-u32) at 71aead8)
-- `read`, flatbuffers-rs: start of each load inside the buffer, end of each load inside the buffer, vector indexes, offsets, vtable lengths, vector and string lengths, alignment, UTF-8, string terminators, required fields, union type and value together, depth limit, table limit, size limit (read in the source, flatbuffers 26.12.11, src/verifier.rs, src/get_root.rs, src/vector.rs)
-- `read`, flatbuffers-py: start of each load inside the buffer, end of each load inside the buffer (read in the source, flatbuffers 23.5.26, python/flatbuffers/table.py, encode.py; Python's documentation of struct.unpack_from)
-- `read-verified`, cinch-flatbuffers: start of each load inside the buffer, end of each load inside the buffer, vector indexes, offsets, vtable lengths, vector and string lengths, alignment, UTF-8, string terminators, required fields, union type and value together, depth limit, table limit, size limit (read in the source, flatbuffers/verify.cinch and flatbuffers/read.cinch at 71aead8, index check in bench/monster-pass.cinch)
-- `read-verified`, flatbuffers-rs: start of each load inside the buffer, end of each load inside the buffer, vector indexes, offsets, vtable lengths, vector and string lengths, alignment, UTF-8, string terminators, required fields, union type and value together, depth limit, table limit, size limit (read in the source, flatbuffers 26.12.11, src/verifier.rs, src/get_root.rs, src/vector.rs)
-- `read-unverified`, cinch-flatbuffers: start of each load inside the buffer, end of each load inside the buffer, vector indexes (read in the source, flatbuffers/read.cinch and flatbuffers/build.cinch (load-u8, load-u16, load-u32) at 71aead8, index check in bench/monster-pass.cinch)
-- `read-unverified`, flatbuffers-rs: start of each load inside the buffer, vector indexes (read in the source, flatbuffers 26.12.11, src/endian_scalar.rs, src/primitives.rs, src/vector.rs)
-- `read-unverified`, flatbuffers-py: start of each load inside the buffer, end of each load inside the buffer (read in the source, flatbuffers 23.5.26, python/flatbuffers/table.py, encode.py; Python's documentation of struct.unpack_from)
 - `build`, cinch-flatbuffers: start and end of each store inside the buffer, calls in the right order, size limit on the buffer (read in the source, flatbuffers/build.cinch at 71aead8)
 - `build`, flatbuffers-rs: start and end of each store inside the buffer, size limit on each write (read in the source, flatbuffers 26.12.11, src/builder.rs, built without debug assertions)
 - `build`, flatbuffers-py: start and end of each store inside the buffer, calls in the right order, size limit on the buffer, number ranges (read in the source, flatbuffers 23.5.26, python/flatbuffers/builder.py, encode.py; Python's documentation of struct.pack_into)
 
-## cinch-flatbuffers against flatbuffers-rs: from 17x faster (read) to 13x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1533-cincha · Preliminary: not reviewed for integrity
+## cinch-flatbuffers is 13x slower than flatbuffers-rs (time per call, lower is faster): build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1533-cincha · Preliminary: not reviewed for integrity
 
 **Preliminary.** These figures are the wall-clock time of one call on a shared VM (cincha, load 1.8, 2.0, 1.8 at the start of the run; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call), and have not been reviewed for integrity.
 
@@ -71,41 +64,32 @@ Reference: `flatbuffers/compare/2026-12-23T1533-cincha`.
   - flatbuffers-py-shim (Python package, shim): flatbuffers 23.5.26, competitors' C ABI, CPython embedded by pyo3, the loop inside
 - Upstream: flatbuffers v26.12.11 `2dd7856f4`
 - Rounds: 20 measured after 1 warm-up, the implementations interleaved within each; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call
-- Notes: read: 200,000 passes over the example monster, alternating its plain and size-prefixed buffers, the ones this library's builder wrote; the answer sums the fields read. build: 20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the answer sums their lengths and every byte of one more of each kind.
+- Notes: build: 20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the answer sums their lengths and every byte of one more of each kind.
 - Record: [2026-12-23T1533-cincha.json](../results/2026-12-23T1533-cincha.json)
 
-![cinch-flatbuffers against flatbuffers-rs: from 17x faster (read) to 13x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1533-cincha · Preliminary: not reviewed for integrity](./2026-12-23T1533-cincha.svg)
+![cinch-flatbuffers is 13x slower than flatbuffers-rs (time per call, lower is faster): build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1533-cincha · Preliminary: not reviewed for integrity](./2026-12-23T1533-cincha.svg)
 
 Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
-**read and build the FlatBuffers example message, its monster, `flatbuffers/compare/2026-12-23T1533-cincha`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than flatbuffers-rs in 1 of 2 cases and slower in 1; faster than flatbuffers-py in 2 of 2 cases; faster than flatbuffers-rs-shim in 0 of 2 cases and slower in 1; faster than flatbuffers-py-shim in 2 of 2 cases. A time is the median of the rounds; a ratio is the median of the rounds paired, and below 1 Cinch is faster.
+**build the FlatBuffers example message, its monster, `flatbuffers/compare/2026-12-23T1533-cincha`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than flatbuffers-rs in 0 of 1 cases and slower in 1; faster than flatbuffers-py in 1 of 1 cases; faster than flatbuffers-rs-shim in 0 of 1 cases and slower in 1; faster than flatbuffers-py-shim in 1 of 1 cases. A time is the median of the rounds; a ratio is the median of the rounds paired, and below 1 Cinch is faster.
 
 | case: what it times | cinch-flatbuffers, ms per call | flatbuffers-rs, ms per call | Cinch / flatbuffers-rs, time ratio, below 1 = Cinch faster | flatbuffers-py, ms per call | Cinch / flatbuffers-py, time ratio, below 1 = Cinch faster | flatbuffers-rs-shim, ms per call | Cinch / flatbuffers-rs-shim, time ratio, below 1 = Cinch faster | flatbuffers-py-shim, ms per call | Cinch / flatbuffers-py-shim, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|---|---|---|---|
-| read fields of the example monster, 200,000 times (read) | 2.69 | 45.0 | 0.0597 | 3126 | 0.000862 | 2.65 | ≈ 1.02 | 1925 | 0.00141 |
 | build 20,000 example monsters, each in a new builder (build) | 84.9 | 6.45 | 13.2 | 1772 | 0.0475 | 5.91 | 14.2 | 1289 | 0.0656 |
 
-Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs) except those marked ≈.
+Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
-Not like for like: in build, flatbuffers-py checks number ranges, which Cinch does not; in build, flatbuffers-rs checks size limit on each write, which Cinch does not, and Cinch checks calls in the right order and size limit on the buffer, which flatbuffers-rs does not; in read, Cinch reads verified input and flatbuffers-py-shim trusted; in read, Cinch reads verified input and flatbuffers-rs-shim trusted; in read, flatbuffers-rs checks vector indexes and offsets and vtable lengths and vector and string lengths and alignment and UTF-8 and string terminators and required fields and union type and value together and depth limit and table limit and size limit, which Cinch does not.
+Not like for like: in build, flatbuffers-py checks number ranges, which Cinch does not; in build, flatbuffers-rs checks size limit on each write, which Cinch does not, and Cinch checks calls in the right order and size limit on the buffer, which flatbuffers-rs does not.
 
 Whether Cinch and flatbuffers-py-shim or flatbuffers-rs-shim check the same things of their input has not been read in the source for every case, so part of a difference may be work one of them does not do.
 
 What each checks of its input:
 
-- `read`, cinch-flatbuffers: start of each load inside the buffer, end of each load inside the buffer (read in the source, flatbuffers/read.cinch and flatbuffers/build.cinch (load-u8, load-u16, load-u32) at 71aead8)
-- `read`, flatbuffers-rs: start of each load inside the buffer, end of each load inside the buffer, vector indexes, offsets, vtable lengths, vector and string lengths, alignment, UTF-8, string terminators, required fields, union type and value together, depth limit, table limit, size limit (read in the source, flatbuffers 26.12.11, src/verifier.rs, src/get_root.rs, src/vector.rs)
-- `read`, flatbuffers-py: start of each load inside the buffer, end of each load inside the buffer (read in the source, flatbuffers 23.5.26, python/flatbuffers/table.py, encode.py; Python's documentation of struct.unpack_from)
-- `read-verified`, cinch-flatbuffers: start of each load inside the buffer, end of each load inside the buffer, vector indexes, offsets, vtable lengths, vector and string lengths, alignment, UTF-8, string terminators, required fields, union type and value together, depth limit, table limit, size limit (read in the source, flatbuffers/verify.cinch and flatbuffers/read.cinch at 71aead8, index check in bench/monster-pass.cinch)
-- `read-verified`, flatbuffers-rs: start of each load inside the buffer, end of each load inside the buffer, vector indexes, offsets, vtable lengths, vector and string lengths, alignment, UTF-8, string terminators, required fields, union type and value together, depth limit, table limit, size limit (read in the source, flatbuffers 26.12.11, src/verifier.rs, src/get_root.rs, src/vector.rs)
-- `read-unverified`, cinch-flatbuffers: start of each load inside the buffer, end of each load inside the buffer, vector indexes (read in the source, flatbuffers/read.cinch and flatbuffers/build.cinch (load-u8, load-u16, load-u32) at 71aead8, index check in bench/monster-pass.cinch)
-- `read-unverified`, flatbuffers-rs: start of each load inside the buffer, vector indexes (read in the source, flatbuffers 26.12.11, src/endian_scalar.rs, src/primitives.rs, src/vector.rs)
-- `read-unverified`, flatbuffers-py: start of each load inside the buffer, end of each load inside the buffer (read in the source, flatbuffers 23.5.26, python/flatbuffers/table.py, encode.py; Python's documentation of struct.unpack_from)
 - `build`, cinch-flatbuffers: start and end of each store inside the buffer, calls in the right order, size limit on the buffer (read in the source, flatbuffers/build.cinch at 71aead8)
 - `build`, flatbuffers-rs: start and end of each store inside the buffer, size limit on each write (read in the source, flatbuffers 26.12.11, src/builder.rs, built without debug assertions)
 - `build`, flatbuffers-py: start and end of each store inside the buffer, calls in the right order, size limit on the buffer, number ranges (read in the source, flatbuffers 23.5.26, python/flatbuffers/builder.py, encode.py; Python's documentation of struct.pack_into)
 
-## cinch-flatbuffers against flatbuffers-rs: from 1.7x slower (read) to 12x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1321-chatg · Preliminary: not reviewed for integrity
+## cinch-flatbuffers is 12x slower than flatbuffers-rs (time per call, lower is faster): build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1321-chatg · Preliminary: not reviewed for integrity
 
 **Preliminary.** These figures are the wall-clock time of one call on a shared VM (chatg, load 2.4, 3.4, 2.8 at the start of the run; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call), and have not been reviewed for integrity.
 
@@ -120,34 +104,25 @@ Reference: `flatbuffers/compare/2026-12-23T1321-chatg`.
   - flatbuffers-rs (Rust crate): flatbuffers 26.12.11, competitors' C ABI (cmp_flatbuffers_rs_*)
   - flatbuffers-py (Python package): flatbuffers 23.5.26, competitors' C ABI, CPython embedded by pyo3; accessors written as flatc --python would
 - Rounds: 20 measured after 1 warm-up, the implementations interleaved within each; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call
-- Notes: read: 200,000 passes over the example monster, alternating its plain and size-prefixed buffers, the ones this library's builder wrote; the answer sums the fields read. build: 20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the answer sums their lengths and every byte of one more of each kind.
+- Notes: build: 20,000 example monsters, alternating plain and size-prefixed, each in a new builder; the answer sums their lengths and every byte of one more of each kind.
 - Record: [2026-12-23T1321-chatg.json](../results/2026-12-23T1321-chatg.json)
 
-![cinch-flatbuffers against flatbuffers-rs: from 1.7x slower (read) to 12x slower (build) (time per call, lower is faster): read and build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1321-chatg · Preliminary: not reviewed for integrity](./2026-12-23T1321-chatg.svg)
+![cinch-flatbuffers is 12x slower than flatbuffers-rs (time per call, lower is faster): build the FlatBuffers example message, its monster · flatbuffers/compare/2026-12-23T1321-chatg · Preliminary: not reviewed for integrity](./2026-12-23T1321-chatg.svg)
 
 Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
-**read and build the FlatBuffers example message, its monster, `flatbuffers/compare/2026-12-23T1321-chatg`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than flatbuffers-rs in 0 of 2 cases and slower in 2; faster than flatbuffers-py in 2 of 2 cases. A time is the median of the rounds; a ratio is the median of the rounds paired, and below 1 Cinch is faster.
+**build the FlatBuffers example message, its monster, `flatbuffers/compare/2026-12-23T1321-chatg`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than flatbuffers-rs in 0 of 1 cases and slower in 1; faster than flatbuffers-py in 1 of 1 cases. A time is the median of the rounds; a ratio is the median of the rounds paired, and below 1 Cinch is faster.
 
 | case: what it times | cinch-flatbuffers, ms per call | flatbuffers-rs, ms per call | Cinch / flatbuffers-rs, time ratio, below 1 = Cinch faster | flatbuffers-py, ms per call | Cinch / flatbuffers-py, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|
-| read fields of the example monster, 200,000 times (read) | 2.81 | 1.67 | 1.68 | 1477 | 0.00188 |
 | build 20,000 example monsters, each in a new builder (build) | 68.3 | 5.61 | 12.1 | 1017 | 0.0671 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
-Not like for like: in build, flatbuffers-py checks number ranges, which Cinch does not; in build, flatbuffers-rs checks size limit on each write, which Cinch does not, and Cinch checks calls in the right order and size limit on the buffer, which flatbuffers-rs does not; in read, flatbuffers-rs checks vector indexes and offsets and vtable lengths and vector and string lengths and alignment and UTF-8 and string terminators and required fields and union type and value together and depth limit and table limit and size limit, which Cinch does not.
+Not like for like: in build, flatbuffers-py checks number ranges, which Cinch does not; in build, flatbuffers-rs checks size limit on each write, which Cinch does not, and Cinch checks calls in the right order and size limit on the buffer, which flatbuffers-rs does not.
 
 What each checks of its input:
 
-- `read`, cinch-flatbuffers: start of each load inside the buffer, end of each load inside the buffer (read in the source, flatbuffers/read.cinch and flatbuffers/build.cinch (load-u8, load-u16, load-u32) at 71aead8)
-- `read`, flatbuffers-rs: start of each load inside the buffer, end of each load inside the buffer, vector indexes, offsets, vtable lengths, vector and string lengths, alignment, UTF-8, string terminators, required fields, union type and value together, depth limit, table limit, size limit (read in the source, flatbuffers 26.12.11, src/verifier.rs, src/get_root.rs, src/vector.rs)
-- `read`, flatbuffers-py: start of each load inside the buffer, end of each load inside the buffer (read in the source, flatbuffers 23.5.26, python/flatbuffers/table.py, encode.py; Python's documentation of struct.unpack_from)
-- `read-verified`, cinch-flatbuffers: start of each load inside the buffer, end of each load inside the buffer, vector indexes, offsets, vtable lengths, vector and string lengths, alignment, UTF-8, string terminators, required fields, union type and value together, depth limit, table limit, size limit (read in the source, flatbuffers/verify.cinch and flatbuffers/read.cinch at 71aead8, index check in bench/monster-pass.cinch)
-- `read-verified`, flatbuffers-rs: start of each load inside the buffer, end of each load inside the buffer, vector indexes, offsets, vtable lengths, vector and string lengths, alignment, UTF-8, string terminators, required fields, union type and value together, depth limit, table limit, size limit (read in the source, flatbuffers 26.12.11, src/verifier.rs, src/get_root.rs, src/vector.rs)
-- `read-unverified`, cinch-flatbuffers: start of each load inside the buffer, end of each load inside the buffer, vector indexes (read in the source, flatbuffers/read.cinch and flatbuffers/build.cinch (load-u8, load-u16, load-u32) at 71aead8, index check in bench/monster-pass.cinch)
-- `read-unverified`, flatbuffers-rs: start of each load inside the buffer, vector indexes (read in the source, flatbuffers 26.12.11, src/endian_scalar.rs, src/primitives.rs, src/vector.rs)
-- `read-unverified`, flatbuffers-py: start of each load inside the buffer, end of each load inside the buffer (read in the source, flatbuffers 23.5.26, python/flatbuffers/table.py, encode.py; Python's documentation of struct.unpack_from)
 - `build`, cinch-flatbuffers: start and end of each store inside the buffer, calls in the right order, size limit on the buffer (read in the source, flatbuffers/build.cinch at 71aead8)
 - `build`, flatbuffers-rs: start and end of each store inside the buffer, size limit on each write (read in the source, flatbuffers 26.12.11, src/builder.rs, built without debug assertions)
 - `build`, flatbuffers-py: start and end of each store inside the buffer, calls in the right order, size limit on the buffer, number ranges (read in the source, flatbuffers 23.5.26, python/flatbuffers/builder.py, encode.py; Python's documentation of struct.pack_into)
